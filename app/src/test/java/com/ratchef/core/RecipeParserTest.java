@@ -264,6 +264,41 @@ public class RecipeParserTest {
         assertEquals(RecipeTags.Meal.MEAL, RecipeTags.meal("Tonight", ings("500 g chicken breast", "1 cup rice", "1 onion"), none));
     }
 
+    private static Recipe rec(String id, String title, String url, String... lines) {
+        Recipe r = new Recipe();
+        r.id = id;
+        r.title = title;
+        r.sourceUrl = url;
+        r.ingredients.addAll(ings(lines));
+        return r;
+    }
+
+    @Test
+    public void duplicates() {
+        assertEquals("instagram:C9abc_1", Duplicates.sourceKey("https://www.instagram.com/reel/C9abc_1/?igsh=xyz"));
+        assertEquals("instagram:C9abc_1", Duplicates.sourceKey("https://instagram.com/someone/p/C9abc_1"));
+        assertEquals("youtube:dQw4w9WgXcQ", Duplicates.sourceKey("https://youtube.com/shorts/dQw4w9WgXcQ?si=1"));
+        assertEquals("youtube:dQw4w9WgXcQ", Duplicates.sourceKey("https://youtu.be/dQw4w9WgXcQ"));
+
+        List<Recipe> saved = new ArrayList<>();
+        saved.add(rec("1", "Creamy garlic pasta", "https://www.instagram.com/reel/AAA/",
+                "200 g spaghetti", "4 cloves garlic", "200 ml cream", "50 g parmesan", "salt"));
+        saved.add(rec("2", "Linsen-Curry", "", "250 g rote Linsen", "400 ml Kokosmilch", "1 Zwiebel", "2 EL Currypaste"));
+
+        // same reel, different link form
+        Duplicates.Hit h = Duplicates.find(rec("x", "whatever", "https://instagram.com/reel/AAA?igsh=1"), saved);
+        assertEquals("1", h.existing.id);
+        assertTrue(h.sameSource);
+        // reposted elsewhere, German ingredient names, slightly different amounts
+        h = Duplicates.find(rec("y", "Cremige Knoblauch-Pasta", "https://www.instagram.com/reel/BBB/",
+                "250 g Spaghetti", "3 Knoblauchzehen", "250 ml Sahne", "40 g Parmesan"), saved);
+        assertEquals("1", h.existing.id);
+        assertTrue(!h.sameSource);
+        // different dish sharing a few things: no warning
+        assertEquals(null, Duplicates.find(rec("z", "Tomato pasta", "",
+                "200 g spaghetti", "4 tomatoes", "1 onion", "basil"), saved));
+    }
+
     @Test
     public void shoppingMerge() {
         List<Ingredient> l = new ArrayList<>();

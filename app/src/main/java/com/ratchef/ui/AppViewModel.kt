@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ratchef.core.Canon
+import com.ratchef.core.Duplicates
 import com.ratchef.core.Ingredient
 import com.ratchef.core.LanguageGuess
 import com.ratchef.core.Metric
@@ -46,6 +47,18 @@ sealed interface ImportState {
     data class Loading(val message: String) : ImportState
     /** Caption couldn't be fetched or contained no recipe: let the user paste/edit it. */
     data class NeedsCaption(val url: String, val reason: String, val caption: String = "") : ImportState
+    /**
+     * Looks like a recipe you already have. [pending] is the newly read recipe, or null when the
+     * same link was spotted before reading anything (then [input] is re-imported on "Keep both").
+     */
+    data class Duplicate(
+        val existingId: String,
+        val sameSource: Boolean,
+        val pending: Recipe?,
+        val url: String,
+        val caption: String,
+        val input: String,
+    ) : ImportState
 }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -88,6 +101,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ import
 
     /** Entry point for shared text, pasted links and pasted captions. */
+    /** Set by "Keep both": the next save skips the duplicate check once. */
+    private var allowDuplicateOnce = false
+
     fun importText(text: String) {
         val input = text.trim()
         if (input.isEmpty()) return
@@ -98,6 +114,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         tab = Tab.RECIPES
         openRecipeId = null
+
+        // Same reel / video already saved? Ask before fetching anything (saves time and AI calls).
+        if (!allowDuplicateOnce && CaptionFetcher.isJustALink(input)) {
+            val link = CaptionFetcher.youtubeId(input)?.let { CaptionFetcher.youtubeUrl(it) }
+                ?: CaptionFetcher.extractUrl(input)
+            val existing = link?.let { Duplicates.bySource(it, recipes) }
+            if (existing != null) {
+                importState = ImportState.Duplicate(existing.id, true, null, link, "", input)
+                return
+            }
+        }
 
         val youtube = CaptionFetcher.youtubeId(input)
         if (youtube != null && CaptionFetcher.isJustALink(input)) {
@@ -173,12 +200,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ------------------------------------------------------------------ duplicates
+
+    fun openExisting(d: ImportState.Duplicate) {
+        importState = ImportState.Idle
+        openRecipeId = d.existingId
+    }
+
+    fun keepBoth(d: ImportState.Duplicate) {
+        importState = ImportState.Idle
+        allowDuplicateOnce = true
+        if (d.pending != null) {
+            saveRecipe(d.pending, d.url, d.caption, existingId = null)
+        } else {
+            importText(d.input)
+        }
+    }
+
+    /** New version replaces the old one (same place in the list, your tag corrections kept). */
+    fun replaceExisting(d: ImportState.Duplicate) {
+        val pending = d.pending ?: return
+        importState = ImportState.Idle
+        saveRecipe(pending, d.url, d.caption, existingId = d.existingId)
+        message = "Recipe replaced"
+    }
+
     fun submitCaption(url: String, caption: String) {
         if (caption.isBlank()) return
         viewModelScope.launch { parseAndSave(url, caption.trim(), existingId = null) }
     }
 
     fun cancelImport() {
+        allowDuplicateOnce = false
         importState = ImportState.Idle
     }
 
@@ -229,10 +282,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         existingId: String?,
         titleOverride: String? = null,
     ) {
+        if (existingId == null) {
+            recipe.sourceUrl = url
+            val hit = if (allowDuplicateOnce) null else Duplicates.find(recipe, recipes)
+            allowDuplicateOnce = false
+            if (hit != null) {
+                importState = ImportState.Duplicate(hit.existing.id, hit.sameSource, recipe, url, caption, "")
+                return
+            }
+        }
         val old = existingId?.let { id -> recipes.firstOrNull { it.id == id } }
         recipe.id = existingId ?: UUID.randomUUID().toString()
         recipe.sourceUrl = url
         recipe.caption = caption
+        if (old != null && recipe !== old) {
+            // Keep the user's own corrections when a recipe is re-read or replaced.
+            if (recipe.dietOverride.isEmpty()) recipe.dietOverride = old.dietOverride
+            if (recipe.effortOverride.isEmpty()) recipe.effortOverride = old.effortOverride
+            if (recipe.mealOverride.isEmpty()) recipe.mealOverride = old.mealOverride
+        }
         recipe.createdAt = old?.createdAt ?: System.currentTimeMillis()
         if (recipe.servings == 0 && old != null) recipe.servings = old.servings
         if (!titleOverride.isNullOrBlank()) recipe.title = titleOverride.trim()

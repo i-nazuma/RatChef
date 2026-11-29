@@ -42,6 +42,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.Search
@@ -95,6 +96,11 @@ fun RecipesScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         if (!searching) item { ImportCard(vm) }
 
         val state = vm.importState
+        if (state is ImportState.Duplicate) {
+            item(key = "dup-${state.existingId}") {
+                Box(Modifier.animateItem()) { DuplicateCard(vm, state) }
+            }
+        }
         if (state is ImportState.NeedsCaption) {
             item(key = "caption-${state.url}-${state.reason.hashCode()}") {
                 Box(Modifier.animateItem()) { CaptionCard(vm, state) }
@@ -248,6 +254,37 @@ private fun RecipeCard(vm: AppViewModel, r: Recipe, onClick: () -> Unit) {
             )
             RecipeTagRow(vm, r)
         }
+        }
+    }
+}
+
+@Composable
+private fun DuplicateCard(vm: AppViewModel, d: ImportState.Duplicate) {
+    val existing = vm.recipes.firstOrNull { it.id == d.existingId }
+    if (existing == null) {
+        LaunchedEffect(d) { vm.cancelImport() }
+        return
+    }
+    val shown = vm.shown(existing)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                if (d.sameSource) "You already saved this one" else "This looks almost the same as a recipe you have",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                VeggieBadge(Veggie.forRecipe(shown), size = 36.dp)
+                Spacer(Modifier.width(12.dp))
+                Text(shown.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { vm.keepBoth(d) }) { Text("Keep both") }
+                if (d.pending != null) TextButton(onClick = { vm.replaceExisting(d) }) { Text("Replace") }
+                Button(onClick = { vm.openExisting(d) }) { Text("Open it") }
+            }
         }
     }
 }
