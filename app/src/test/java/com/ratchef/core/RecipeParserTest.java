@@ -250,6 +250,21 @@ public class RecipeParserTest {
     }
 
     @Test
+    public void mealTypes() {
+        List<String> none = new ArrayList<>();
+        assertEquals(RecipeTags.Meal.SWEET, RecipeTags.meal("Fluffy Banana Pancakes", ings("2 bananas", "1 egg"), none));
+        assertEquals(RecipeTags.Meal.SWEET, RecipeTags.meal("Kaiserschmarrn", ings("3 Eier", "200 ml Milch"), none));
+        assertEquals(RecipeTags.Meal.SWEET, RecipeTags.meal("Mama's recipe",
+                ings("200 g flour", "100 g sugar", "1 tsp vanilla", "50 g chocolate", "2 eggs"), none));
+        assertEquals(RecipeTags.Meal.MEAL, RecipeTags.meal("Creamy Garlic Pasta", RecipeParser.parse(EN).ingredients, none));
+        assertEquals(RecipeTags.Meal.MEAL, RecipeTags.meal("Schnelles Linsen-Curry", RecipeParser.parse(DE).ingredients, none));
+        assertEquals(RecipeTags.Meal.MEAL, RecipeTags.meal("Chocolate chili", ings("500 g beef", "1 onion"), none)); // main wins
+        assertEquals(RecipeTags.Meal.SNACK, RecipeTags.meal("Beetroot hummus", ings("1 can chickpeas", "1 beetroot"), none));
+        assertEquals(RecipeTags.Meal.SNACK, RecipeTags.meal("Quick one", ings("1 avocado", "1 lime", "salt"), Arrays.asList("Mash.")));
+        assertEquals(RecipeTags.Meal.MEAL, RecipeTags.meal("Tonight", ings("500 g chicken breast", "1 cup rice", "1 onion"), none));
+    }
+
+    @Test
     public void shoppingMerge() {
         List<Ingredient> l = new ArrayList<>();
         l.add(RecipeParser.parseIngredient("1 cup heavy cream"));

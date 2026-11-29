@@ -178,6 +178,7 @@ class Store(context: Context) {
             put("lang", r.lang)
             put("diet", r.dietOverride)
             put("effort", r.effortOverride)
+            put("meal", r.mealOverride)
             put("translations", JSONObject().apply {
                 r.translations.forEach { (code, t) ->
                     put(code, JSONObject().apply {
@@ -204,6 +205,7 @@ class Store(context: Context) {
             lang = o.optString("lang")
             dietOverride = o.optString("diet")
             effortOverride = o.optString("effort")
+            mealOverride = o.optString("meal")
             o.optJSONObject("translations")?.let { tr ->
                 for (code in tr.keys()) {
                     val t = tr.getJSONObject(code)

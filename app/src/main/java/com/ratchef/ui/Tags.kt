@@ -3,6 +3,9 @@ package com.ratchef.ui
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +33,12 @@ fun dietLabel(d: RecipeTags.Diet) = when (d) {
     RecipeTags.Diet.MEAT -> "Meat & fish"
 }
 
+fun mealLabel(m: RecipeTags.Meal) = when (m) {
+    RecipeTags.Meal.SWEET -> "Sweet & breakfast"
+    RecipeTags.Meal.MEAL -> "Main meal"
+    RecipeTags.Meal.SNACK -> "Snack"
+}
+
 fun effortLabel(e: RecipeTags.Effort) = when (e) {
     RecipeTags.Effort.QUICK -> "Quick"
     RecipeTags.Effort.EVERYDAY -> "Everyday"
@@ -45,8 +54,21 @@ private fun dietColor(d: RecipeTags.Diet): Color = when (d) {
 /** Two scrollable rows of filter chips, shared by the Recipes and Pantry tabs. */
 @Composable
 fun RecipeFilters(vm: AppViewModel, modifier: Modifier = Modifier) {
+    Column(modifier) {
     Row(
-        modifier.horizontalScroll(rememberScrollState()),
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        RecipeTags.Meal.entries.forEach { m ->
+            FilterChip(
+                selected = vm.mealFilter == m,
+                onClick = { vm.mealFilter = if (vm.mealFilter == m) null else m },
+                label = { Text(mealLabel(m)) },
+            )
+        }
+    }
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         RecipeTags.Diet.entries.forEach { d ->
@@ -64,6 +86,7 @@ fun RecipeFilters(vm: AppViewModel, modifier: Modifier = Modifier) {
             )
         }
     }
+    }
 }
 
 /** Small coloured label, e.g. on recipe cards. */
@@ -80,57 +103,66 @@ fun TagPill(text: String, color: Color, onClick: (() -> Unit)? = null) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecipeTagRow(vm: AppViewModel, r: Recipe) {
     val d = vm.diet(r)
     val e = vm.effort(r)
     val min = vm.minutes(r)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(top = 6.dp),
+    ) {
+        TagPill(mealLabel(vm.meal(r)), MaterialTheme.colorScheme.onSurfaceVariant)
         TagPill(dietLabel(d), dietColor(d))
         TagPill(effortLabel(e) + if (min > 0) " · ~$min min" else "", MaterialTheme.colorScheme.secondary)
     }
 }
 
+/** A tag you can tap to pick another value, or go back to the automatic guess. */
+@Composable
+private fun <T> TagMenu(
+    label: String,
+    color: Color,
+    options: List<T>,
+    optionLabel: (T) -> String,
+    isOverride: (T) -> Boolean,
+    onPick: (T?) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TagPill("$label ▾", color) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Detect automatically") }, onClick = { open = false; onPick(null) })
+            options.forEach { opt ->
+                DropdownMenuItem(
+                    text = { Text(optionLabel(opt) + if (isOverride(opt)) "  ✓" else "") },
+                    onClick = { open = false; onPick(opt) },
+                )
+            }
+        }
+    }
+}
+
 /** On the recipe screen: tap a tag to correct it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditableTags(vm: AppViewModel, r: Recipe) {
-    var dietMenu by remember { mutableStateOf(false) }
-    var effortMenu by remember { mutableStateOf(false) }
     val d = vm.diet(r)
     val e = vm.effort(r)
+    val m = vm.meal(r)
     val min = vm.minutes(r)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-        Box {
-            TagPill(dietLabel(d) + " ▾", dietColor(d)) { dietMenu = true }
-            DropdownMenu(expanded = dietMenu, onDismissRequest = { dietMenu = false }) {
-                DropdownMenuItem(
-                    text = { Text("Detect automatically") },
-                    onClick = { dietMenu = false; vm.setDiet(r.id, null) },
-                )
-                RecipeTags.Diet.entries.forEach { opt ->
-                    DropdownMenuItem(
-                        text = { Text(dietLabel(opt) + if (r.dietOverride == opt.name) "  ✓" else "") },
-                        onClick = { dietMenu = false; vm.setDiet(r.id, opt) },
-                    )
-                }
-            }
-        }
-        Box {
-            TagPill(effortLabel(e) + (if (min > 0) " · ~$min min" else "") + " ▾", MaterialTheme.colorScheme.secondary) {
-                effortMenu = true
-            }
-            DropdownMenu(expanded = effortMenu, onDismissRequest = { effortMenu = false }) {
-                DropdownMenuItem(
-                    text = { Text("Detect automatically") },
-                    onClick = { effortMenu = false; vm.setEffort(r.id, null) },
-                )
-                RecipeTags.Effort.entries.forEach { opt ->
-                    DropdownMenuItem(
-                        text = { Text(effortLabel(opt) + if (r.effortOverride == opt.name) "  ✓" else "") },
-                        onClick = { effortMenu = false; vm.setEffort(r.id, opt) },
-                    )
-                }
-            }
-        }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(bottom = 8.dp),
+    ) {
+        TagMenu(mealLabel(m), MaterialTheme.colorScheme.onSurfaceVariant, RecipeTags.Meal.entries, ::mealLabel,
+            { r.mealOverride == it.name }) { vm.setMeal(r.id, it) }
+        TagMenu(dietLabel(d), dietColor(d), RecipeTags.Diet.entries, ::dietLabel,
+            { r.dietOverride == it.name }) { vm.setDiet(r.id, it) }
+        TagMenu(effortLabel(e) + (if (min > 0) " · ~$min min" else ""), MaterialTheme.colorScheme.secondary,
+            RecipeTags.Effort.entries, ::effortLabel, { r.effortOverride == it.name }) { vm.setEffort(r.id, it) }
     }
 }

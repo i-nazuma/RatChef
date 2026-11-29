@@ -42,17 +42,40 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.ratchef.R
 import com.ratchef.core.Recipe
 
 @Composable
 fun RecipesScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
+    val searching = vm.searchQuery.isNotBlank()
+    Column(modifier.fillMaxSize()) {
+    // Always at the top; the list scrolls underneath.
+    OutlinedTextField(
+        value = vm.searchQuery,
+        onValueChange = { vm.searchQuery = it },
+        placeholder = { Text("Search recipes, ingredients, tags…") },
+        leadingIcon = { Icon(Icons.Filled.Search, null) },
+        trailingIcon = {
+            if (searching) IconButton(onClick = { vm.searchQuery = "" }) { Icon(Icons.Filled.Close, "Clear search") }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(28.dp),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+    )
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
+        if (!searching) item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     painterResource(R.drawable.ic_rat_mark),
@@ -69,7 +92,7 @@ fun RecipesScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        item { ImportCard(vm) }
+        if (!searching) item { ImportCard(vm) }
 
         val state = vm.importState
         if (state is ImportState.NeedsCaption) {
@@ -104,8 +127,17 @@ fun RecipesScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         }
         if (vm.recipes.isNotEmpty()) {
             item(key = "filters") { RecipeFilters(vm) }
-            if (vm.filteredRecipes.isEmpty()) item(key = "nofilter") {
-                Text("No recipes match these filters.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val shown = vm.filteredRecipes.size
+            if (vm.anyFilterActive) item(key = "count") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (shown == 0) "No recipes match." else "$shown of ${vm.recipes.size} recipes",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { vm.clearFilters() }) { Text("Clear all") }
+                }
             }
         }
         items(vm.filteredRecipes, key = { it.id }) { r ->
@@ -113,6 +145,7 @@ fun RecipesScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
             Box(Modifier.animateItem()) { RecipeCard(vm, vm.shown(r)) { vm.openRecipeId = r.id } }
         }
     }
+}
 }
 
 @Composable

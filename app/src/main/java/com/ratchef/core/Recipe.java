@@ -19,6 +19,7 @@ public final class Recipe {
     /** Manual tags when the automatic guess is wrong: "" = auto, else a RecipeTags enum name. */
     public String dietOverride = "";
     public String effortOverride = "";
+    public String mealOverride = "";
     /** Language of title/ingredients/steps above: "en", "de", "es", … or "" if unknown. */
     public String lang = "";
     /** Translations by language code; amounts and units always come from the original. */
@@ -45,6 +46,7 @@ public final class Recipe {
         r.createdAt = createdAt;
         r.dietOverride = dietOverride;
         r.effortOverride = effortOverride;
+        r.mealOverride = mealOverride;
         r.lang = lang;
         r.translations.putAll(translations);
         return r;

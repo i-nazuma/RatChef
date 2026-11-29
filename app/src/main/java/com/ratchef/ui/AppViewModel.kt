@@ -253,6 +253,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Vegan counts as vegetarian too; MEAT filter means "with meat or fish". */
     var dietFilter by mutableStateOf<RecipeTags.Diet?>(null)
     var effortFilter by mutableStateOf<RecipeTags.Effort?>(null)
+    var mealFilter by mutableStateOf<RecipeTags.Meal?>(null)
+    var searchQuery by mutableStateOf("")
+
+    fun meal(r: Recipe): RecipeTags.Meal =
+        runCatching { RecipeTags.Meal.valueOf(r.mealOverride) }.getOrNull()
+            ?: RecipeTags.meal(
+                r.title + " " + r.translations.values.joinToString(" ") { it.title },
+                r.ingredients, r.steps,
+            )
 
     fun diet(r: Recipe): RecipeTags.Diet =
         runCatching { RecipeTags.Diet.valueOf(r.dietOverride) }.getOrNull()
@@ -275,15 +284,61 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (!ok) return false
         }
+        val m = mealFilter
+        if (m != null && meal(r) != m) return false
         val e = effortFilter
         return e == null || effort(r) == e
     }
 
-    val filteredRecipes: List<Recipe> get() = recipes.filter { matchesFilters(it) }
+    private fun fold(s: String): String =
+        java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "").replace("ß", "ss")
+
+    /**
+     * Every search word must appear somewhere: titles (also translated), ingredient names in any
+     * language (the dictionary adds the English and German name, so "onion" finds "Zwiebel"),
+     * and the tags ("vegan", "quick", "snack").
+     */
+    fun matchesSearch(r: Recipe): Boolean {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) return true
+        val keys = HashSet<String>()
+        val hay = buildString {
+            append(r.title)
+            val allIngredients = r.ingredients + r.translations.values.flatMap { it.ingredients }
+            r.translations.values.forEach { append(' ').append(it.title) }
+            allIngredients.forEach { ing ->
+                append(' ').append(ing.name)
+                Canon.match(ing.name, ing.unit)?.entry?.let { e ->
+                    keys.add(e.key)
+                    append(' ').append(e.enSg).append(' ').append(e.enPl).append(' ').append(e.deSg).append(' ').append(e.dePl)
+                }
+            }
+            append(' ').append(dietLabel(diet(r))).append(' ').append(effortLabel(effort(r)))
+            append(' ').append(mealLabel(meal(r)))
+            if (diet(r) == RecipeTags.Diet.VEGAN) append(" vegetarian veggie")
+        }.let { fold(it) }
+        return q.split(Regex("\\s+")).all { term ->
+            hay.contains(fold(term)) || Canon.match(term, "")?.entry?.key?.let { it in keys } == true
+        }
+    }
+
+    val filteredRecipes: List<Recipe> get() = recipes.filter { matchesFilters(it) && matchesSearch(it) }
+
+    val anyFilterActive: Boolean
+        get() = dietFilter != null || effortFilter != null || mealFilter != null || searchQuery.isNotBlank()
+
+    fun clearFilters() {
+        dietFilter = null
+        effortFilter = null
+        mealFilter = null
+        searchQuery = ""
+    }
 
     /** null resets to the automatic guess. */
     fun setDiet(id: String, d: RecipeTags.Diet?) = updateRecipe(id) { dietOverride = d?.name ?: "" }
     fun setEffort(id: String, e: RecipeTags.Effort?) = updateRecipe(id) { effortOverride = e?.name ?: "" }
+    fun setMeal(id: String, m: RecipeTags.Meal?) = updateRecipe(id) { mealOverride = m?.name ?: "" }
 
     // ------------------------------------------------------------------ pantry
 

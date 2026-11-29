@@ -15,6 +15,9 @@ public final class RecipeTags {
 
     public enum Effort { QUICK, EVERYDAY, WEEKEND }
 
+    /** Rough kind of dish. */
+    public enum Meal { SWEET, MEAL, SNACK }
+
     private RecipeTags() {}
 
     // ------------------------------------------------------------------ diet
@@ -143,5 +146,64 @@ public final class RecipeTags {
         }
         if (!slow && ing <= 7 && nSteps <= 5) return Effort.QUICK;
         return Effort.EVERYDAY;
+    }
+
+    // ------------------------------------------------------------------ meal type
+
+    private static final Pattern SWEET_TITLE = Pattern.compile(
+            "cake|kuchen|torte|cookie|keks|plätzchen|brownie|blondie|muffin|cupcake|pancake|pfannkuchen|palatschinke|"
+                    + "crêpe|crepe|waffle|waffel|porridge|oatmeal|overnight oats|haferbrei|granola|müsli|muesli|smoothie|"
+                    + "dessert|nachspeise|nachtisch|pudding|mousse|tiramisu|cheesecake|french toast|arme ritter|"
+                    + "banana ?bread|bananenbrot|cinnamon|zimtschnecke|brioche|tarte|strudel|kaiserschmarrn|schmarrn|"
+                    + "crumble|donut|doughnut|krapfen|ice cream|\\beis\\b|gelato|sorbet|praline|truffle|trüffel|fudge|"
+                    + "chocolate|schoko|sweet|süß|süss|jam|marmelade|konfitüre|breakfast|frühstück|brunch|"
+                    + "omelett|rührei|scrambled|shakshuka|eggs benedict|acai|bircher|chia pudding|parfait|"
+                    + "dulce|postre|tortitas|desayuno|dolce|colazione|petit[- ]déjeuner|gâteau|gateau", F);
+
+    private static final Pattern SNACK_TITLE = Pattern.compile(
+            "snack|dip\\b|hummus|guacamole|salsa|bites|häppchen|balls|kugeln|energy|protein ?bar|riegel|chips|"
+                    + "crackers|cracker|popcorn|nachos|bruschetta|crostini|fingerfood|finger food|appetizer|starter|"
+                    + "vorspeise|aufstrich|spread|tapas|antipasti|canapé|nuggets|fries|pommes|wedges|spring roll|"
+                    + "frühlingsrolle|dumpling|gyoza|samosa|empanada|toastie|toast\\b|sandwich|wrap\\b|bagel|"
+                    + "deviled eggs|pickles|aperitivo|picoteo|merienda|tentempié", F);
+
+    private static final Pattern MAIN_TITLE = Pattern.compile(
+            "pasta|spaghetti|nudel|noodle|risotto|curry|bowl|stew|eintopf|soup|suppe|chili\\b|lasagne|lasagna|"
+                    + "burger|pizza|steak|schnitzel|gulasch|goulash|roast|braten|casserole|auflauf|gratin|stir[- ]fry|"
+                    + "pfanne|ramen|pho|tacos|burrito|paella|dinner|lunch|abendessen|mittagessen|dal|dahl|salad|salat", F);
+
+    public static Meal meal(String title, List<Ingredient> ingredients, List<String> steps) {
+        String t = title == null ? "" : title.toLowerCase(Locale.ROOT);
+        boolean mainTitle = MAIN_TITLE.matcher(t).find();
+        if (!mainTitle && SWEET_TITLE.matcher(t).find()) return Meal.SWEET;
+        if (!mainTitle && SNACK_TITLE.matcher(t).find()) return Meal.SNACK;
+        if (mainTitle) return Meal.MEAL;
+
+        // No hint in the title: look at the ingredients.
+        int sweet = 0, savory = 0, main = 0, counted = 0;
+        for (Ingredient i : ingredients) {
+            Canon.Match m = Canon.match(i.name, i.unit);
+            String n = i.name.toLowerCase(Locale.ROOT);
+            if (ShoppingMerger.shouldSkip(i)) continue;
+            counted++;
+            String k = m == null ? "" : m.entry.key;
+            if (k.equals("sugar") || k.equals("brown_sugar") || k.equals("powdered_sugar") || k.equals("vanilla_sugar")
+                    || k.equals("vanilla") || k.equals("honey") || k.equals("maple_syrup") || k.equals("chocolate")
+                    || k.equals("cocoa") || k.equals("banana") || k.equals("blueberries") || k.equals("raspberries")
+                    || k.equals("strawberries") || k.equals("oats") || k.equals("baking_powder") || k.equals("cinnamon")
+                    || n.contains("sirup") || n.contains("syrup") || n.contains("nutella") || n.contains("schoko")
+                    || n.contains("jam") || n.contains("marmelade")) sweet++;
+            if (k.equals("onion") || k.equals("garlic") || k.equals("shallot") || k.equals("salt_pepper")
+                    || k.equals("pepper") || k.equals("soy_sauce") || k.endsWith("stock") || k.equals("mustard")
+                    || k.equals("tomato_paste") || k.equals("curry_paste") || k.equals("chili") || k.equals("bacon")
+                    || (m != null && m.entry.aisle == Canon.Aisle.MEAT)) savory++;
+            if (k.equals("pasta") || k.equals("rice") || k.equals("potato") || k.equals("sweet_potato")
+                    || k.equals("lentils") || k.equals("chickpeas") || k.equals("tofu") || k.equals("tortilla")
+                    || k.equals("ground_meat") || (m != null && m.entry.aisle == Canon.Aisle.MEAT)) main++;
+        }
+        if (sweet >= 2 && sweet > savory) return Meal.SWEET;
+        if (main > 0) return Meal.MEAL;
+        if (counted <= 6 && steps.size() <= 4) return Meal.SNACK;
+        return Meal.MEAL;
     }
 }
