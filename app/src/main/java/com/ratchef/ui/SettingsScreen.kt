@@ -77,6 +77,26 @@ fun SettingsScreen(vm: AppViewModel, modifier: Modifier = Modifier) {
         BackupCard(vm)
 
         Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Share links", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "“Share link” on a recipe makes a link that opens on any phone (iPhone too) without an app " +
+                        "or account: the recipe travels inside the link, nothing is stored online. The page is " +
+                        "your repo's GitHub Pages site.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = s.shareBase,
+                    onValueChange = { vm.updateSettings(s.copy(shareBase = it)) },
+                    label = { Text("Share page address") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
+        Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Recipe language", style = MaterialTheme.typography.titleMedium)
                 Text(

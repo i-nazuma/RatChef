@@ -18,10 +18,12 @@ import com.ratchef.core.Recipe
 import com.ratchef.core.RecipeParser
 import com.ratchef.core.RecipeTags
 import com.ratchef.core.RecipeText
+import com.ratchef.core.ShareLink
 import com.ratchef.core.ShoppingFormat
 import com.ratchef.core.ShoppingMerger
 import com.ratchef.core.ShoppingSuggestions
 import com.ratchef.data.AiMode
+import com.ratchef.data.PlanEntry
 import com.ratchef.data.Settings
 import com.ratchef.data.ShoppingItem
 import com.ratchef.data.Store
@@ -35,7 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-enum class Tab { RECIPES, PANTRY, SHOPPING, SETTINGS }
+enum class Tab { RECIPES, PANTRY, PLAN, SHOPPING, SETTINGS }
 
 /** A saved recipe ranked against the pantry; [recipe] is as displayed (translated if set). */
 data class PantryMatch(val recipe: Recipe, val result: PantryMatcher.Result)
@@ -118,6 +120,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         tab = Tab.RECIPES
         openRecipeId = null
+        if (ShareLink.isShareLink(input) && importShareLink(input)) return
 
         // Same reel / video already saved? Ask before fetching anything (saves time and AI calls).
         if (!allowDuplicateOnce && CaptionFetcher.isJustALink(input)) {
@@ -515,7 +518,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun minutes(r: Recipe): Int = RecipeTags.minutes(r.steps, r.caption)
 
+    var favoritesOnly by mutableStateOf(false)
+    var collectionFilter by mutableStateOf<String?>(null)
+
+    /** All collection names in use, A–Z. */
+    val allCollections: List<String>
+        get() = recipes.flatMap { it.collections }.distinct().sortedBy { it.lowercase() }
+
     fun matchesFilters(r: Recipe): Boolean {
+        if (favoritesOnly && !r.favorite) return false
+        collectionFilter?.let { c -> if (c !in r.collections) return false }
         val d = dietFilter
         if (d != null) {
             val rd = diet(r)
@@ -546,7 +558,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (q.isEmpty()) return true
         val keys = HashSet<String>()
         val hay = buildString {
-            append(r.title)
+            append(r.title).append(' ').append(r.notes).append(' ').append(r.collections.joinToString(" "))
+            if (r.favorite) append(" favorite favourite favorit")
             val allIngredients = r.ingredients + r.translations.values.flatMap { it.ingredients }
             r.translations.values.forEach { append(' ').append(it.title) }
             allIngredients.forEach { ing ->
@@ -568,9 +581,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val filteredRecipes: List<Recipe> get() = recipes.filter { matchesFilters(it) && matchesSearch(it) }
 
     val anyFilterActive: Boolean
-        get() = dietFilter != null || effortFilter != null || mealFilter != null || searchQuery.isNotBlank()
+        get() = dietFilter != null || effortFilter != null || mealFilter != null || searchQuery.isNotBlank() ||
+            favoritesOnly || collectionFilter != null
 
     fun clearFilters() {
+        favoritesOnly = false
+        collectionFilter = null
         dietFilter = null
         effortFilter = null
         mealFilter = null
@@ -658,6 +674,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val steps = if (settings.metric) r.steps.map { Metric.convertText(it) } else r.steps
         val servings = if (r.servings > 0) Math.round(r.servings * factor).toInt() else 0
         return RecipeText.format(r.title, servings, ingredients, steps, r.sourceUrl, german)
+    }
+
+    /**
+     * A link anyone can open (iPhone too, no app or account): the recipe as currently shown
+     * (language, metric), packed into the link itself. The page scales portions on its own.
+     */
+    fun shareLink(recipe: Recipe): String {
+        val r = shown(recipe)
+        val copy = Recipe().apply {
+            title = r.title
+            servings = r.servings
+            lang = recipeTarget ?: recipe.lang
+            sourceUrl = recipe.sourceUrl
+            r.ingredients.forEach { ingredients.add(if (settings.metric) ShoppingMerger.tidy(Metric.convert(it)) else it) }
+            r.steps.forEach { steps.add(if (settings.metric) Metric.convertText(it) else it) }
+        }
+        return ShareLink.url(settings.shareBase, copy)
+    }
+
+    /** A RatChef link someone sent: the recipe is inside the link, no download needed. */
+    private fun importShareLink(text: String): Boolean {
+        val r = ShareLink.decode(text) ?: return false
+        val link = Regex("""https?://\S+#r=[A-Za-z0-9_-]+""").find(text)?.value ?: ""
+        r.caption = RecipeText.format(r.title, r.servings, r.ingredients, r.steps, "", r.lang == "de")
+        saveRecipe(r, r.sourceUrl.ifBlank { link }, r.caption, existingId = null)
+        return true
     }
 
     fun exportBackup(): String = Store.exportJson(recipes)
@@ -795,6 +837,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ recipes
 
     fun deleteRecipe(id: String) {
+        if (plan.any { it.recipeId == id }) savePlan(plan.filterNot { it.recipeId == id })
         recipes = recipes.filterNot { it.id == id }
         store.saveRecipes(recipes)
         if (openRecipeId == id) openRecipeId = null
@@ -806,6 +849,97 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ------------------------------------------------------------------ shopping list
+
+    // ------------------------------------------------------------------ your own notes & cook log
+
+    fun toggleFavorite(id: String) = updateRecipe(id) { favorite = !favorite }
+    fun setRating(id: String, stars: Int) = updateRecipe(id) { rating = if (rating == stars) 0 else stars }
+    fun setNotes(id: String, text: String) = updateRecipe(id) { notes = text.trim() }
+    fun addToCollection(id: String, name: String) {
+        val n = name.trim()
+        if (n.isEmpty()) return
+        updateRecipe(id) { if (collections.none { it.equals(n, ignoreCase = true) }) collections.add(n) }
+    }
+    fun removeFromCollection(id: String, name: String) = updateRecipe(id) { collections.remove(name) }
+
+    fun markCooked(id: String) {
+        updateRecipe(id) { cookedAt.add(System.currentTimeMillis()) }
+        message = "Marked as cooked today"
+    }
+
+    fun undoCooked(id: String) = updateRecipe(id) { if (cookedAt.isNotEmpty()) cookedAt.removeAt(cookedAt.size - 1) }
+
+    // ------------------------------------------------------------------ cook mode
+
+    var cookingRecipeId by mutableStateOf<String?>(null)
+    var cookingFactor by mutableStateOf(1.0)
+        private set
+
+    fun startCooking(id: String, factor: Double) {
+        cookingFactor = factor
+        cookingRecipeId = id
+    }
+
+    fun cookStep(id: String): Int = store.cookStep(id)
+    fun saveCookStep(id: String, step: Int) = store.saveCookStep(id, step)
+
+    fun finishCooking(id: String, logIt: Boolean) {
+        store.saveCookStep(id, 0)
+        if (logIt) markCooked(id)
+        cookingRecipeId = null
+    }
+
+    // ------------------------------------------------------------------ week planner
+
+    var plan by mutableStateOf(store.loadPlan())
+        private set
+
+    private fun savePlan(list: List<PlanEntry>) {
+        plan = list.sortedBy { it.date }
+        store.savePlan(plan)
+    }
+
+    fun planRecipe(recipeId: String, date: java.time.LocalDate, servings: Double) {
+        savePlan(plan + PlanEntry(UUID.randomUUID().toString(), recipeId, date.toString(), servings))
+        message = "Planned for " + date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM"))
+    }
+
+    fun removePlanEntry(id: String) = savePlan(plan.filterNot { it.id == id })
+
+    fun setPlanServings(id: String, servings: Double) =
+        savePlan(plan.map { if (it.id == id) it.copy(servings = servings.coerceIn(0.5, 50.0)) else it })
+
+    fun movePlanEntry(id: String, date: java.time.LocalDate) =
+        savePlan(plan.map { if (it.id == id) it.copy(date = date.toString()) else it })
+
+    /** Factor for a planned entry: portions ÷ recipe portions, or a plain multiplier if unknown. */
+    fun planFactor(e: PlanEntry, r: Recipe): Double = if (r.servings > 0) e.servings / r.servings else e.servings
+
+    /** Puts everything planned in [days] on the shopping list (each entry once). */
+    fun planToShopping(days: List<java.time.LocalDate>) {
+        val keys = days.map { it.toString() }.toSet()
+        val todo = plan.filter { it.date in keys && !it.onShoppingList }
+        if (todo.isEmpty()) {
+            message = "Everything planned is already on the shopping list"
+            return
+        }
+        var list = shopping
+        var count = 0
+        for (e in todo) {
+            val r = recipes.firstOrNull { it.id == e.recipeId } ?: continue
+            val s = shown(r)
+            for (raw in s.ingredients) {
+                val ing = raw.scaled(planFactor(e, r)).let { if (settings.metric) Metric.convert(it) else it }
+                if (ShoppingMerger.shouldSkip(ing)) continue
+                list = addOne(list, ing, s.title)
+            }
+            count++
+        }
+        shopping = list
+        store.saveShopping(shopping)
+        savePlan(plan.map { e -> if (todo.any { it.id == e.id }) e.copy(onShoppingList = true) else e })
+        message = "Added $count planned recipe" + (if (count == 1) "" else "s") + " to the shopping list"
+    }
 
     fun addToShopping(recipe: Recipe, factor: Double) {
         var list = shopping

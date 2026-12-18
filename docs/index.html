@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#A0421E">
+<meta name="robots" content="noindex">
+<title>RatChef Recipe</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 108 108'%3E%3Ccircle cx='54' cy='54' r='54' fill='%23FFDBCF'/%3E%3Cpath fill='%23A0421E' d='M29,64.5 C29,51.5 40,44 53,44.6 C61,45 67,47.6 73,51.4 L84.6,57 C86,57.7 85.6,59.8 84,60 L73.6,61 C70,66 62.4,68.2 53,68.2 L32.2,68.2 C30.4,68.2 29,66.6 29,64.5 Z'/%3E%3C/svg%3E">
+<style>
+:root{--primary:#A0421E;--on-primary:#fff;--container:#FFDBCF;--on-container:#3A0B00;--surface:#FFF8F6;--on-surface:#231917;--muted:#53433E;--card:#F6E4DE;--line:#D8C2BA;--done:#FFDAD6}
+@media (prefers-color-scheme:dark){:root{--primary:#FFB59C;--on-primary:#5C1900;--container:#7E2C0A;--on-container:#FFDBCF;--surface:#1A110E;--on-surface:#F1DFD9;--muted:#D8C2BA;--card:#322824;--line:#53433E;--done:#93000A}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--surface);color:var(--on-surface);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:720px;margin:0 auto;padding:16px 16px calc(32px + env(safe-area-inset-bottom))}
+h1,h2,.serif{font-family:"Noto Serif",Georgia,serif;font-weight:500}
+h1{font-size:28px;line-height:1.2;margin:8px 0 4px}
+h2{font-size:22px;margin:28px 0 8px}
+a{color:var(--primary)}
+.brand{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+.brand svg{width:28px;height:18px;fill:var(--primary)}
+.muted{color:var(--muted)}
+.card{background:var(--card);border-radius:16px;padding:12px 16px}
+.row{display:flex;align-items:center;gap:8px}
+.spacer{flex:1}
+button{font:inherit;border:0;border-radius:999px;padding:10px 18px;background:var(--container);color:var(--on-container);cursor:pointer}
+button.primary{background:var(--primary);color:var(--on-primary)}
+button.ghost{background:transparent;color:var(--primary);padding:8px 10px}
+button:disabled{opacity:.4}
+.portions{display:flex;align-items:center;gap:8px;margin-top:16px}
+.portions .n{min-width:56px;text-align:center;font-size:22px;font-family:Georgia,serif}
+ul.ing{list-style:none;padding:0;margin:0}
+ul.ing li{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}
+ul.ing li:last-child{border-bottom:0}
+ul.ing li.on{opacity:.5;text-decoration:line-through}
+ul.ing .amt{font-weight:600;white-space:nowrap}
+ol.steps{padding:0;margin:0;list-style:none;counter-reset:s}
+ol.steps li{display:flex;gap:12px;padding:8px 0}
+ol.steps li::before{counter-increment:s;content:counter(s);flex:none;width:28px;height:28px;border-radius:50%;background:var(--primary);color:var(--on-primary);display:grid;place-items:center;font-size:14px;font-weight:600}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+/* cook mode */
+#cook{position:fixed;inset:0;background:var(--surface);display:none;flex-direction:column;z-index:10;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#cook.open{display:flex}
+#cook .top{display:flex;align-items:center;gap:8px;padding:8px 12px}
+#cook .bar{height:4px;background:var(--line);margin:0 16px;border-radius:2px;overflow:hidden}
+#cook .bar i{display:block;height:100%;background:var(--primary);transition:width .25s}
+#cook .page{flex:1;overflow:auto;padding:20px;touch-action:pan-y}
+#cook .label{color:var(--primary);font-size:14px;font-weight:600}
+#cook .text{font-family:Georgia,serif;font-size:26px;line-height:1.4;margin:8px 0 16px}
+#cook .chips{display:flex;flex-wrap:wrap;gap:8px}
+#cook .nav{display:flex;align-items:center;gap:8px;padding:10px 16px}
+#dock{padding:0 12px;display:flex;flex-direction:column;gap:6px}
+.timer{display:flex;align-items:center;gap:6px;background:var(--container);color:var(--on-container);border-radius:14px;padding:6px 6px 6px 14px}
+.timer.done{background:var(--done);animation:pulse 1s infinite}
+.timer .t{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.timer small{display:block;font-size:12px;opacity:.8}
+@keyframes pulse{50%{opacity:.55}}
+.empty{text-align:center;padding:64px 16px}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--on-surface);color:var(--surface);padding:10px 18px;border-radius:999px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<main id="app"></main>
+
+<div id="cook" role="dialog" aria-modal="true" aria-label="Cook mode">
+  <div class="top">
+    <button class="ghost" id="cookClose" aria-label="Close">✕</button>
+    <strong id="cookTitle" class="serif" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></strong>
+  </div>
+  <div class="bar"><i id="cookBar"></i></div>
+  <div class="page" id="cookPage"></div>
+  <div id="dock"></div>
+  <div class="nav">
+    <button id="cookBack">‹</button>
+    <span class="spacer muted" id="cookPos" style="text-align:center"></span>
+    <button class="primary" id="cookNext">›</button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const DE = (navigator.language || "").toLowerCase().startsWith("de");
+const T = DE ? {
+  serves:"Portionen", amount:"Menge", ingredients:"Zutaten", steps:"Zubereitung", cook:"Kochen starten",
+  copy:"Einkaufsliste kopieren", copied:"Einkaufsliste kopiert", source:"Original ansehen", step:"Schritt",
+  of:"von", done:"Fertig!", enjoy:"Guten Appetit!", close:"Schließen", forStep:"Für diesen Schritt",
+  noRecipe:"Dieser Link enthält kein Rezept.", old:"Dein Browser ist zu alt für diese Seite. Bitte aktualisieren.",
+  broken:"Der Link ist unvollständig – vielleicht wurde er beim Kopieren abgeschnitten.", pause:"Pause", resume:"Weiter",
+  saveHint:"Mit RatChef (Android): Link teilen → RatChef, dann ist das Rezept gespeichert."
+} : {
+  serves:"Servings", amount:"Amount", ingredients:"Ingredients", steps:"Steps", cook:"Start cooking",
+  copy:"Copy shopping list", copied:"Shopping list copied", source:"View original", step:"Step",
+  of:"of", done:"Done!", enjoy:"Enjoy your meal!", close:"Close", forStep:"For this step",
+  noRecipe:"This link holds no recipe.", old:"Your browser is too old for this page. Please update it.",
+  broken:"This link is incomplete – maybe it was cut off when copied.", pause:"Pause", resume:"Resume",
+  saveHint:"With RatChef (Android): share this link to RatChef to save the recipe."
+};
+
+// Units as RatChef stores them -> labels [en singular, en plural, de singular, de plural]
+const UNITS = {
+  g:["g","g","g","g"], kg:["kg","kg","kg","kg"], oz:["oz","oz","oz","oz"], lb:["lb","lb","lb","lb"],
+  ml:["ml","ml","ml","ml"], cl:["cl","cl","cl","cl"], dl:["dl","dl","dl","dl"], l:["l","l","l","l"],
+  tsp:["tsp","tsp","TL","TL"], tbsp:["tbsp","tbsp","EL","EL"], cup:["cup","cups","Tasse","Tassen"],
+  pinch:["pinch","pinches","Prise","Prisen"], clove:["clove","cloves","Zehe","Zehen"], can:["can","cans","Dose","Dosen"],
+  pack:["pack","packs","Packung","Packungen"], bunch:["bunch","bunches","Bund","Bund"], handful:["handful","handfuls","Handvoll","Handvoll"],
+  slice:["slice","slices","Scheibe","Scheiben"], piece:["pc","pcs","Stk.","Stk."], sprig:["sprig","sprigs","Zweig","Zweige"],
+  dash:["dash","dashes","Spritzer","Spritzer"], stick:["stick","sticks","Stange","Stangen"], cube:["cube","cubes","Würfel","Würfel"],
+  jar:["jar","jars","Glas","Gläser"], scoop:["scoop","scoops","Messlöffel","Messlöffel"]
+};
+const METRIC = new Set(["g","kg","ml","cl","dl","l"]);
+const FR = [[0,""],[.125,"⅛"],[.25,"¼"],[1/3,"⅓"],[.5,"½"],[2/3,"⅔"],[.75,"¾"],[.875,"⅞"],[1,""]];
+
+function trim(v){ return (Math.round(v*100)/100).toString(); }
+function frac(v){
+  if (v >= 10) return trim(Math.round(v*2)/2);
+  let w = Math.floor(v), f = v - w, best = 0, d = 9;
+  FR.forEach((p,i)=>{ const x = Math.abs(f-p[0]); if (x < d){ d = x; best = i; } });
+  if (d > .07) return trim(Math.round(v*10)/10);
+  if (best === FR.length-1){ w++; best = 0; }
+  const g = FR[best][1];
+  return w === 0 ? (g || "0") : (g ? w + " " + g : String(w));
+}
+function num(v, unit){
+  if (!METRIC.has(unit)) return frac(v);
+  if (unit === "g" || unit === "ml"){
+    let r = v < 10 ? Math.round(v*2)/2 : v < 100 ? Math.round(v) : v < 1000 ? Math.round(v/5)*5 : Math.round(v/10)*10;
+    return trim(r);
+  }
+  return trim(v);
+}
+function amount(q, max, unit, f){
+  if (q === null || q === undefined) return "";
+  let a = q*f, b = max == null ? null : max*f, u = unit;
+  if (u === "g" && a >= 1000){ a /= 1000; if (b != null) b /= 1000; u = "kg"; }
+  if (u === "ml" && a >= 1000){ a /= 1000; if (b != null) b /= 1000; u = "l"; }
+  let s = num(a, u) + (b != null ? "–" + num(b, u) : "");
+  const lab = UNITS[u];
+  if (lab) s += " " + lab[(DE ? 2 : 0) + (((b ?? a) > 1.0001) ? 1 : 0)];
+  else if (u) s += " " + u;
+  return s;
+}
+function esc(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+// Timers in step text: "6–7 minutes", "30 seconds", "1,5 Stunden" (same rules as the app)
+const TIME = /(\d+(?:[.,]\d+)?|½)\s*(?:(?:-|–|to|bis|or|oder)\s*(\d+(?:[.,]\d+)?))?\s*(seconds?|secs?|sekunden|sek|segundos|minutes?|minuten|mins?|minutos|hours?|hrs?|stunden?|std|horas?|h)\b/gi;
+function timersIn(text){
+  const out = []; let m; TIME.lastIndex = 0;
+  while ((m = TIME.exec(text))){
+    const n = s => s === "½" ? .5 : parseFloat(s.replace(",", "."));
+    const a = n(m[1]), b = m[2] ? n(m[2]) : a, u = m[3].toLowerCase();
+    const k = /^(sec|sek|seg)/.test(u) ? 1 : /^(h|std|stund)/.test(u) ? 3600 : 60;
+    const s = Math.round(Math.max(a, b) * k);
+    if (s >= 10 && s <= 86400) out.push({label: m[0].trim(), seconds: s});
+  }
+  return out;
+}
+
+async function decode(){
+  const m = location.hash.match(/r=([A-Za-z0-9_-]+)/);
+  if (!m) return null;
+  if (typeof DecompressionStream === "undefined") throw new Error("old");
+  let b64 = m[1].replace(/-/g, "+").replace(/_/g, "/");
+  while (b64.length % 4) b64 += "=";
+  const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+  const text = await new Response(stream).text();
+  return JSON.parse(text);
+}
+
+let R = null, factor = 1, base = 0, target = 1;
+const checked = new Set();
+
+function render(){
+  const app = document.getElementById("app");
+  const known = base > 0;
+  const shown = known ? target : target;
+  const lines = R.i.map((x, k) => {
+    const a = amount(x[0], x[1], x[2], factor);
+    return `<li data-k="${k}" class="${checked.has(k) ? "on" : ""}"><span>${a ? `<span class="amt">${esc(a)}</span> ` : ""}${esc(x[3])}${x[4] ? `<span class="muted">, ${esc(x[4])}</span>` : ""}</span></li>`;
+  }).join("");
+  app.innerHTML = `
+    <div class="brand"><svg viewBox="17 39.5 70 44"><path d="M33,63.5 C22.5,64 19.5,73.5 26.5,77.6 C33,81 47,78.6 67,78.4 C48,80.6 33.5,84 25.2,80.6 C15.8,76.4 19.4,61.4 32.6,60.6 Z"/><path d="M29,64.5 C29,51.5 40,44 53,44.6 C61,45 67,47.6 73,51.4 L84.6,57 C86,57.7 85.6,59.8 84,60 L73.6,61 C70,66 62.4,68.2 53,68.2 L32.2,68.2 C30.4,68.2 29,66.6 29,64.5 Z"/><circle cx="62.4" cy="45.4" r="5"/></svg>RatChef</div>
+    <h1>${esc(R.t)}</h1>
+    ${R.u ? `<a href="${esc(R.u)}" target="_blank" rel="noopener">${T.source} ↗</a>` : ""}
+    <div class="portions card">
+      <span style="flex:1">${known ? T.serves : T.amount}</span>
+      <button id="minus" aria-label="−">−</button>
+      <span class="n">${known ? frac(shown) : "×" + frac(shown)}</span>
+      <button id="plus" aria-label="+">+</button>
+    </div>
+    <div class="actions">
+      ${R.p.length ? `<button class="primary" id="cookBtn">▶ ${T.cook}</button>` : ""}
+      <button id="copyBtn">${T.copy}</button>
+    </div>
+    <h2>${T.ingredients}</h2>
+    <div class="card"><ul class="ing" id="ing">${lines}</ul></div>
+    ${R.p.length ? `<h2>${T.steps}</h2><ol class="steps">${R.p.map(s => `<li><span>${esc(s)}</span></li>`).join("")}</ol>` : ""}
+    <p class="muted" style="font-size:13px;margin-top:32px">${T.saveHint}</p>`;
+  document.getElementById("minus").onclick = () => step(-1);
+  document.getElementById("plus").onclick = () => step(1);
+  document.getElementById("ing").onclick = e => { const li = e.target.closest("li"); if (!li) return; const k = +li.dataset.k; checked.has(k) ? checked.delete(k) : checked.add(k); li.classList.toggle("on"); };
+  document.getElementById("copyBtn").onclick = copyList;
+  const cb = document.getElementById("cookBtn"); if (cb) cb.onclick = () => openCook(0);
+}
+function step(d){
+  const known = base > 0, inc = known ? 1 : .5;
+  target = Math.max(known ? 1 : .5, Math.min(50, target + d*inc));
+  factor = known ? target / base : target;
+  render();
+}
+function lineText(x){ const a = amount(x[0], x[1], x[2], factor); return (a ? a + " " : "") + x[3]; }
+async function copyList(){
+  const text = R.t + "\n" + R.i.map(x => "☐ " + lineText(x)).join("\n");
+  try { await navigator.clipboard.writeText(text); toast(T.copied); }
+  catch { prompt(T.copy, text); }
+}
+function toast(msg){ const t = document.getElementById("toast"); t.textContent = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 1800); }
+
+// ---------------------------------------------------------------- cook mode
+let page = 0, wake = null;
+const timers = [];
+function stepIngredients(text){
+  const s = " " + text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ") + " ";
+  return R.i.map((x, k) => [x, k]).filter(([x]) => x[3].toLowerCase().split(/[^\p{L}]+/u).some(w => w.length >= 4 && (s.includes(" " + w + " ") || (w.length >= 5 && s.includes(" " + w)))));
+}
+function drawCook(){
+  const n = R.p.length;
+  document.getElementById("cookTitle").textContent = R.t;
+  document.getElementById("cookBar").style.width = ((page + 1) / (n + 1) * 100) + "%";
+  document.getElementById("cookPos").textContent = page < n ? `${page + 1} / ${n}` : T.done;
+  document.getElementById("cookBack").disabled = page === 0;
+  document.getElementById("cookNext").disabled = page >= n;
+  const el = document.getElementById("cookPage");
+  if (page >= n){
+    el.innerHTML = `<div class="empty"><h1>${T.enjoy}</h1><button class="primary" id="cookDone">${T.close}</button></div>`;
+    document.getElementById("cookDone").onclick = closeCook;
+    return;
+  }
+  const text = R.p[page];
+  const ings = stepIngredients(text);
+  el.innerHTML = `<div class="label">${T.step} ${page + 1} ${T.of} ${n}</div>
+    <div class="text">${esc(text)}</div>
+    <div class="chips">${timersIn(text).map(t => `<button data-s="${t.seconds}" data-l="${esc(t.label)}">⏱ ${esc(t.label)}</button>`).join("")}</div>
+    ${ings.length ? `<div class="card" style="margin-top:20px"><div class="muted" style="font-size:13px">${T.forStep}</div><ul class="ing">${ings.map(([x, k]) => `<li data-k="${k}" class="${checked.has(k) ? "on" : ""}">${esc(lineText(x))}</li>`).join("")}</ul></div>` : ""}`;
+  el.querySelectorAll("button[data-s]").forEach(b => b.onclick = () => startTimer(`${T.step} ${page + 1} · ${b.dataset.l}`, +b.dataset.s));
+  el.querySelectorAll("li[data-k]").forEach(li => li.onclick = () => { const k = +li.dataset.k; checked.has(k) ? checked.delete(k) : checked.add(k); li.classList.toggle("on"); });
+  el.scrollTop = 0;
+}
+async function openCook(p){
+  page = p; document.getElementById("cook").classList.add("open"); drawCook();
+  try { wake = await navigator.wakeLock?.request("screen"); } catch {}
+  unlockAudio();
+}
+function closeCook(){ document.getElementById("cook").classList.remove("open"); try { wake?.release(); } catch {} wake = null; render(); }
+document.getElementById("cookClose").onclick = closeCook;
+document.getElementById("cookBack").onclick = () => { if (page > 0){ page--; drawCook(); } };
+document.getElementById("cookNext").onclick = () => { if (page < R.p.length){ page++; drawCook(); } };
+document.addEventListener("visibilitychange", async () => { if (document.visibilityState === "visible" && document.getElementById("cook").classList.contains("open")) { try { wake = await navigator.wakeLock?.request("screen"); } catch {} } });
+// swipe between steps
+let sx = 0, sy = 0;
+const cp = document.getElementById("cookPage");
+cp.addEventListener("touchstart", e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, {passive: true});
+cp.addEventListener("touchend", e => {
+  const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5){ dx < 0 ? document.getElementById("cookNext").click() : document.getElementById("cookBack").click(); }
+});
+
+// timers: sound + vibration when done (the page has to stay open; the screen is kept on)
+let ctx = null;
+function unlockAudio(){ try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === "suspended") ctx.resume(); } catch {} }
+function beep(){
+  if (!ctx) return;
+  [0, .35, .7].forEach(d => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+    g.gain.setValueAtTime(.0001, ctx.currentTime + d); g.gain.exponentialRampToValueAtTime(.4, ctx.currentTime + d + .02); g.gain.exponentialRampToValueAtTime(.0001, ctx.currentTime + d + .25);
+    o.start(ctx.currentTime + d); o.stop(ctx.currentTime + d + .3); });
+  navigator.vibrate?.([400, 200, 400]);
+}
+function startTimer(label, seconds){ unlockAudio(); timers.push({label, total: seconds*1000, ends: Date.now() + seconds*1000, paused: null, rang: 0}); drawDock(); }
+function fmt(ms){ const s = Math.ceil(ms/1000), h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60; return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); }
+function drawDock(){
+  const now = Date.now();
+  document.getElementById("dock").innerHTML = timers.map((t, i) => {
+    const left = t.paused ?? Math.max(0, t.ends - now), done = t.paused == null && left <= 0;
+    return `<div class="timer ${done ? "done" : ""}"><div style="flex:1"><small>${esc(t.label)}</small><span class="t">${done ? T.done : fmt(left)}</span></div>
+      ${done ? "" : `<button class="ghost" data-a="p" data-i="${i}">${t.paused != null ? T.resume : T.pause}</button>`}
+      <button class="ghost" data-a="m" data-i="${i}">+1</button><button class="ghost" data-a="x" data-i="${i}" aria-label="Remove">✕</button></div>`;
+  }).join("");
+}
+document.getElementById("dock").onclick = e => {
+  const b = e.target.closest("button[data-a]"); if (!b) return;
+  const t = timers[+b.dataset.i], now = Date.now();
+  if (b.dataset.a === "x") timers.splice(+b.dataset.i, 1);
+  else if (b.dataset.a === "p"){ if (t.paused != null){ t.ends = now + t.paused; t.paused = null; } else t.paused = Math.max(0, t.ends - now); }
+  else if (b.dataset.a === "m"){ if (t.paused != null) t.paused += 60000; else t.ends = Math.max(t.ends, now) + 60000; t.rang = 0; }
+  drawDock();
+};
+setInterval(() => {
+  if (!timers.length) return;
+  const now = Date.now();
+  timers.forEach(t => { if (t.paused == null && t.ends <= now && now - t.rang > 4000 && now - t.ends < 120000){ t.rang = now; beep(); } });
+  drawDock();
+}, 500);
+
+(async () => {
+  const app = document.getElementById("app");
+  try {
+    R = await decode();
+  } catch (e) {
+    app.innerHTML = `<div class="empty"><h1>RatChef</h1><p>${e.message === "old" ? T.old : T.broken}</p></div>`;
+    return;
+  }
+  if (!R){ app.innerHTML = `<div class="empty"><h1>RatChef</h1><p class="muted">${T.noRecipe}</p></div>`; return; }
+  R.i = R.i || []; R.p = R.p || [];
+  base = R.s || 0; target = base > 0 ? base : 1; factor = 1;
+  document.title = R.t + " · RatChef";
+  render();
+})();
+</script>
+</body>
+</html>

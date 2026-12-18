@@ -247,6 +247,9 @@ private fun RecipeCard(vm: AppViewModel, r: Recipe, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(r.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val parts = buildList {
+                if (r.favorite) add("♥")
+                if (r.rating > 0) add("★".repeat(r.rating))
+                lastCookedText(r)?.let { add(it) }
                 add("${r.ingredients.size} ingredients")
                 add("${r.steps.size} steps")
                 if (r.servings > 0) add("serves ${r.servings}")

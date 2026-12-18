@@ -55,6 +55,24 @@ private fun dietColor(d: RecipeTags.Diet): Color = when (d) {
 @Composable
 fun RecipeFilters(vm: AppViewModel, modifier: Modifier = Modifier) {
     Column(modifier) {
+    val collections = vm.allCollections
+    if (vm.recipes.any { it.favorite } || collections.isNotEmpty()) Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilterChip(
+            selected = vm.favoritesOnly,
+            onClick = { vm.favoritesOnly = !vm.favoritesOnly },
+            label = { Text("♥ Favourites") },
+        )
+        collections.forEach { c ->
+            FilterChip(
+                selected = vm.collectionFilter == c,
+                onClick = { vm.collectionFilter = if (vm.collectionFilter == c) null else c },
+                label = { Text(c) },
+            )
+        }
+    }
     Row(
         Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

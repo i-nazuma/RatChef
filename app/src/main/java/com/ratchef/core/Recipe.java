@@ -22,6 +22,14 @@ public final class Recipe {
     public String mealOverride = "";
     /** Gemini was busy when this was imported: improve it with AI as soon as Gemini answers again. */
     public boolean aiPending = false;
+    /** The caption had no ingredient list; it was put together from the amounts in the steps. */
+    public boolean ingredientsDerived = false;
+    /** Your own: favourite, 0–5 stars, notes, collections, and when you cooked it (epoch millis). */
+    public boolean favorite = false;
+    public int rating = 0;
+    public String notes = "";
+    public final List<String> collections = new ArrayList<>();
+    public final List<Long> cookedAt = new ArrayList<>();
     /** Language of title/ingredients/steps above: "en", "de", "es", … or "" if unknown. */
     public String lang = "";
     /** Translations by language code; amounts and units always come from the original. */
@@ -50,6 +58,12 @@ public final class Recipe {
         r.effortOverride = effortOverride;
         r.mealOverride = mealOverride;
         r.aiPending = aiPending;
+        r.ingredientsDerived = ingredientsDerived;
+        r.favorite = favorite;
+        r.rating = rating;
+        r.notes = notes;
+        r.collections.addAll(collections);
+        r.cookedAt.addAll(cookedAt);
         r.lang = lang;
         r.translations.putAll(translations);
         return r;

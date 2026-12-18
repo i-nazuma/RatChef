@@ -12,9 +12,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -48,6 +50,12 @@ fun App(vm: AppViewModel) {
             onSignedIn = { vm.onInstagramSignedIn() },
             onCancel = { vm.showInstagramLogin = false },
         )
+        return
+    }
+
+    val cooking = vm.cookingRecipeId?.let { id -> vm.recipes.firstOrNull { it.id == id } }
+    if (cooking != null) {
+        CookModeScreen(vm, cooking, vm.cookingFactor, onClose = { vm.cookingRecipeId = null })
         return
     }
 
@@ -85,6 +93,8 @@ private fun Tabs(vm: AppViewModel, snackbar: SnackbarHostState) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
+            Column {
+            TimerDock()
             NavigationBar {
                 NavigationBarItem(
                     selected = vm.tab == Tab.RECIPES,
@@ -97,6 +107,12 @@ private fun Tabs(vm: AppViewModel, snackbar: SnackbarHostState) {
                     onClick = { vm.tab = Tab.PANTRY },
                     icon = { Icon(Icons.Filled.Home, null) },
                     label = { Text("Pantry") },
+                )
+                NavigationBarItem(
+                    selected = vm.tab == Tab.PLAN,
+                    onClick = { vm.tab = Tab.PLAN },
+                    icon = { Icon(Icons.Filled.DateRange, null) },
+                    label = { Text("Plan") },
                 )
                 NavigationBarItem(
                     selected = vm.tab == Tab.SHOPPING,
@@ -129,6 +145,7 @@ private fun Tabs(vm: AppViewModel, snackbar: SnackbarHostState) {
                     label = { Text("Settings") },
                 )
             }
+            }
         },
     ) { padding ->
         val m = Modifier.padding(padding)
@@ -136,6 +153,7 @@ private fun Tabs(vm: AppViewModel, snackbar: SnackbarHostState) {
             when (tab) {
                 Tab.RECIPES -> RecipesScreen(vm, m)
                 Tab.PANTRY -> PantryScreen(vm, m)
+                Tab.PLAN -> PlannerScreen(vm, m)
                 Tab.SHOPPING -> ShoppingScreen(vm, m)
                 Tab.SETTINGS -> SettingsScreen(vm, m)
             }

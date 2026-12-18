@@ -35,6 +35,14 @@ Overloaded/rate-limited answers (429, 5xx, timeouts, cut-off answers) are retrie
 (2–30 s, or what Gemini asks for), then once with `gemini-flash-latest`. If it is still busy, the offline version is
 saved and marked; RatChef improves it automatically (every 10 minutes while open, or *Try now* on the recipe).
 
+## Cooking, planning, sharing
+
+- **Cook mode** ("Start cooking"): one step per page in big type, the ingredients each step needs, tap-to-start timers for every time in the text (alarm + notification, even with the app closed). The screen stays on. Wave a hand over the top of the phone for the next step (twice = back); optional read-aloud.
+- **Week plan** tab: put recipes on days with portions, then "Put the week on the shopping list".
+- **Your layer** on each recipe: favourite, 1–5 stars, notes, collections, "cooked N× · last X ago". Filter by favourites and collections.
+- **Share link**: the recipe travels inside the link (compressed, after `#`), and `docs/index.html` (GitHub Pages) shows it on any phone, iPhone included, with portions, a copyable shopping list and a cook mode with timers. Nothing is uploaded; the page never sees the recipe server-side. Share such a link back to RatChef to save it.
+- **Method-only captions**: when a reel lists no ingredients, they are pulled out of the steps ("fry 200 g bacon…") and marked as derived.
+
 ## Build
 
 **Android Studio:** open this folder, let Gradle sync, press Run. You need Android Studio Ladybug (2024.2)

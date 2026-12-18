@@ -10,6 +10,15 @@ import java.io.File
 
 enum class AiMode { OFF, FALLBACK, ALWAYS }
 
+/** One recipe planned for a day ("2026-12-21"), with the portions to cook. */
+data class PlanEntry(
+    val id: String,
+    val recipeId: String,
+    val date: String,
+    val servings: Double,
+    val onShoppingList: Boolean = false,
+)
+
 data class Settings(
     val apiKey: String = "",
     val model: String = DEFAULT_MODEL,
@@ -24,6 +33,12 @@ data class Settings(
     val recipeLanguage: String = "original",
     /** Pantry matching assumes salt, pepper, oil, sugar and flour are at home. */
     val assumeBasics: Boolean = true,
+    /** Cook mode: wave a hand over the phone's top edge for next step (twice = back). */
+    val waveGesture: Boolean = true,
+    /** Cook mode: read each step aloud. */
+    val readAloud: Boolean = false,
+    /** Web page that shows shared recipes (GitHub Pages of the repo). */
+    val shareBase: String = com.ratchef.core.ShareLink.DEFAULT_BASE,
 ) {
     val listGerman: Boolean
         get() = when (listLanguage) {
@@ -87,6 +102,38 @@ class Store(context: Context) {
 
     fun savePantry(items: List<String>) = writeArray("pantry.json", JSONArray(items))
 
+    // ------------------------------------------------------------ week planner
+
+    fun loadPlan(): List<PlanEntry> = readArray("plan.json").mapObjects { o ->
+        PlanEntry(
+            id = o.getString("id"),
+            recipeId = o.getString("recipe"),
+            date = o.getString("date"),
+            servings = o.optDouble("servings", 0.0),
+            onShoppingList = o.optBoolean("onList"),
+        )
+    }
+
+    fun savePlan(list: List<PlanEntry>) = writeArray("plan.json", JSONArray().apply {
+        list.forEach { e ->
+            put(JSONObject().apply {
+                put("id", e.id)
+                put("recipe", e.recipeId)
+                put("date", e.date)
+                put("servings", e.servings)
+                put("onList", e.onShoppingList)
+            })
+        }
+    })
+
+    // ------------------------------------------------------------ cook mode progress
+
+    fun cookStep(recipeId: String): Int = prefs.getInt("cook_$recipeId", 0)
+
+    fun saveCookStep(recipeId: String, step: Int) {
+        prefs.edit().apply { if (step <= 0) remove("cook_$recipeId") else putInt("cook_$recipeId", step) }.apply()
+    }
+
     /** Merge suggestions the user chose to keep separate. */
     fun loadDismissed(): Set<String> = prefs.getStringSet("dismissedMerges", emptySet())?.toSet() ?: emptySet()
 
@@ -105,6 +152,9 @@ class Store(context: Context) {
         shoppingGroup = prefs.getString("shoppingGroup", "aisle") ?: "aisle",
         recipeLanguage = prefs.getString("recipeLanguage", "original") ?: "original",
         assumeBasics = prefs.getBoolean("assumeBasics", true),
+        waveGesture = prefs.getBoolean("waveGesture", true),
+        readAloud = prefs.getBoolean("readAloud", false),
+        shareBase = prefs.getString("shareBase", null)?.takeIf { it.isNotBlank() } ?: com.ratchef.core.ShareLink.DEFAULT_BASE,
     )
 
     fun saveSettings(s: Settings) {
@@ -117,6 +167,9 @@ class Store(context: Context) {
             .putString("shoppingGroup", s.shoppingGroup)
             .putString("recipeLanguage", s.recipeLanguage)
             .putBoolean("assumeBasics", s.assumeBasics)
+            .putBoolean("waveGesture", s.waveGesture)
+            .putBoolean("readAloud", s.readAloud)
+            .putString("shareBase", s.shareBase.trim())
             .apply()
     }
 
@@ -180,6 +233,12 @@ class Store(context: Context) {
             put("effort", r.effortOverride)
             put("meal", r.mealOverride)
             put("aiPending", r.aiPending)
+            put("derived", r.ingredientsDerived)
+            put("favorite", r.favorite)
+            put("rating", r.rating)
+            put("notes", r.notes)
+            put("collections", JSONArray(r.collections))
+            put("cookedAt", JSONArray(r.cookedAt))
             put("translations", JSONObject().apply {
                 r.translations.forEach { (code, t) ->
                     put(code, JSONObject().apply {
@@ -208,6 +267,12 @@ class Store(context: Context) {
             effortOverride = o.optString("effort")
             mealOverride = o.optString("meal")
             aiPending = o.optBoolean("aiPending")
+            ingredientsDerived = o.optBoolean("derived")
+            favorite = o.optBoolean("favorite")
+            rating = o.optInt("rating")
+            notes = o.optString("notes")
+            o.optJSONArray("collections")?.let { a -> for (k in 0 until a.length()) collections.add(a.getString(k)) }
+            o.optJSONArray("cookedAt")?.let { a -> for (k in 0 until a.length()) cookedAt.add(a.getLong(k)) }
             o.optJSONObject("translations")?.let { tr ->
                 for (code in tr.keys()) {
                     val t = tr.getJSONObject(code)

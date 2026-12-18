@@ -155,6 +155,14 @@ public final class RecipeParser {
 
         if (r.title.isEmpty()) r.title = "Reel recipe";
         splitSingleParagraphSteps(r);
+        // Method only, no ingredient list: put the list together from the amounts in the steps.
+        if (r.ingredients.isEmpty() && r.steps.size() >= 3) {
+            List<Ingredient> derived = CookSteps.deriveIngredients(r.steps);
+            if (derived.size() >= 2) {
+                r.ingredients.addAll(derived);
+                r.ingredientsDerived = true;
+            }
+        }
         return r;
     }
 

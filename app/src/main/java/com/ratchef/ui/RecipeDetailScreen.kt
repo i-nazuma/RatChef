@@ -73,6 +73,14 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Favorite
 import com.ratchef.core.Ingredient
 import com.ratchef.core.LanguageGuess
 import com.ratchef.core.Metric
@@ -89,6 +97,9 @@ fun RecipeDetailScreen(vm: AppViewModel, recipe: Recipe, snackbar: SnackbarHostS
     val factor = if (base > 0) target / base else target
 
     var showEdit by remember { mutableStateOf(false) }
+    var shareMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
+    var showPlan by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var showServings by remember { mutableStateOf(false) }
     var showCaption by remember { mutableStateOf(false) }
@@ -109,14 +120,45 @@ fun RecipeDetailScreen(vm: AppViewModel, recipe: Recipe, snackbar: SnackbarHostS
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 actions = {
-                    IconButton(onClick = {
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(Intent.EXTRA_SUBJECT, shownRecipe.title)
-                            .putExtra(Intent.EXTRA_TEXT, vm.shareText(recipe, factor))
-                        context.startActivity(Intent.createChooser(send, "Share recipe"))
-                    }) { Icon(Icons.Filled.Share, "Share") }
-                    IconButton(onClick = { showEdit = true }) { Icon(Icons.Filled.Edit, "Edit") }
-                    IconButton(onClick = { showDelete = true }) { Icon(Icons.Filled.Delete, "Delete") }
+                    IconButton(onClick = { vm.toggleFavorite(recipe.id) }) {
+                        Icon(
+                            if (recipe.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            "Favourite",
+                            tint = if (recipe.favorite) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                        )
+                    }
+                    Box {
+                        IconButton(onClick = { shareMenu = true }) { Icon(Icons.Filled.Share, "Share") }
+                        DropdownMenu(expanded = shareMenu, onDismissRequest = { shareMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Share link (opens on any phone)") },
+                                onClick = {
+                                    shareMenu = false
+                                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                        .putExtra(Intent.EXTRA_SUBJECT, shownRecipe.title)
+                                        .putExtra(Intent.EXTRA_TEXT, shownRecipe.title + "\n" + vm.shareLink(recipe))
+                                    context.startActivity(Intent.createChooser(send, "Share recipe"))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share as text") },
+                                onClick = {
+                                    shareMenu = false
+                                    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                        .putExtra(Intent.EXTRA_SUBJECT, shownRecipe.title)
+                                        .putExtra(Intent.EXTRA_TEXT, vm.shareText(recipe, factor))
+                                    context.startActivity(Intent.createChooser(send, "Share recipe"))
+                                },
+                            )
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = { moreMenu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                        DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                            DropdownMenuItem(text = { Text("Edit") }, onClick = { moreMenu = false; showEdit = true })
+                            DropdownMenuItem(text = { Text("Delete") }, onClick = { moreMenu = false; showDelete = true })
+                        }
+                    }
                 },
             )
         },
@@ -127,6 +169,7 @@ fun RecipeDetailScreen(vm: AppViewModel, recipe: Recipe, snackbar: SnackbarHostS
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             item { EditableTags(vm, recipe) }
+            item { PersonalCard(vm, recipe) }
             item {
                 PortionsCard(
                     base = base,
@@ -137,18 +180,36 @@ fun RecipeDetailScreen(vm: AppViewModel, recipe: Recipe, snackbar: SnackbarHostS
             }
             item {
                 Button(
-                    onClick = { vm.addToShopping(recipe, factor) },
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    onClick = { vm.startCooking(recipe.id, factor) },
+                    enabled = shownRecipe.steps.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 ) {
-                    Icon(Icons.Filled.ShoppingCart, null, Modifier.size(18.dp))
+                    Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Add to shopping list")
+                    Text(if (vm.cookStep(recipe.id) > 0) "Continue cooking" else "Start cooking")
                 }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                    FilledTonalButton(onClick = { showPlan = true }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.DateRange, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Plan")
+                    }
+                    FilledTonalButton(onClick = { vm.addToShopping(recipe, factor) }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.ShoppingCart, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Shopping list", maxLines = 1)
+                    }
+                }
+            }
+            if (recipe.ingredientsDerived) item {
+                Hint("This caption had no ingredient list – it was put together from the steps. Please double-check.")
             }
 
             item { SectionTitle("Ingredients") }
             if (vm.needsTranslation(recipe)) item { LanguageBar(vm, recipe) }
-            if (shownRecipe.ingredients.isEmpty()) item { Hint("No ingredients found – tap ✎ to edit the caption.") }
+            if (shownRecipe.ingredients.isEmpty()) item { Hint("No ingredients found – use ⋮ › Edit to change the caption.") }
             items(shownRecipe.ingredients) { ing ->
                 val scaled = ing.scaled(factor)
                 IngredientRow(ShoppingMerger.tidy(if (metric) Metric.convert(scaled) else scaled))
@@ -197,6 +258,16 @@ fun RecipeDetailScreen(vm: AppViewModel, recipe: Recipe, snackbar: SnackbarHostS
             vm.reparse(recipe, caption, forceAi = ai, titleOverride = title.takeIf { it.trim() != recipe.title })
         }
     }
+
+    if (showPlan) PlanDialog(
+        defaultServings = if (base > 0) target else target,
+        knownServings = base > 0,
+        onDismiss = { showPlan = false },
+        onPlan = { date, servings ->
+            showPlan = false
+            vm.planRecipe(recipe.id, date, servings)
+        },
+    )
 
     if (showServings) ServingsDialog(base, onDismiss = { showServings = false }) { n ->
         showServings = false

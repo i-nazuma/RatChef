@@ -363,6 +363,57 @@ public class RecipeParserTest {
     }
 
     @Test
+    public void cookStepTimersAndIngredients() {
+        List<CookSteps.StepTimer> t = CookSteps.timers("Boil the eggs for 6-7 minutes, then rest 30 seconds.");
+        assertEquals(2, t.size());
+        assertEquals(420, t.get(0).seconds);
+        assertEquals(30, t.get(1).seconds);
+        assertEquals(5400, CookSteps.timers("Im Ofen 1,5 Stunden backen").get(0).seconds);
+        assertEquals(0, CookSteps.timers("Add 2 tbsp oil").size());
+
+        Recipe de = RecipeParser.parse(DE);
+        List<List<Integer>> per = CookSteps.ingredientsPerStep(de.steps, de.ingredients);
+        assertEquals("[[], [2], [0, 1], [4]]", per.toString()); // Currypaste; Linsen + Kokosmilch; Salz
+    }
+
+    @Test
+    public void ingredientsFromMethodOnly() {
+        String caption = "Crispy bacon pasta\n1. Fry 12 ounces of bacon until crisp, about 8 minutes.\n"
+                + "2. Cook 400 g spaghetti in salted water for 10 minutes.\n"
+                + "3. Whisk 3 eggs with 50 g parmesan, then toss everything and make 4 thin ones.\n"
+                + "4. Season with salt, black pepper and chili flakes.";
+        Recipe r = RecipeParser.parse(caption);
+        assertTrue(r.ingredientsDerived);
+        List<String> names = new ArrayList<>();
+        for (Ingredient i : r.ingredients) names.add(i.display());
+        assertTrue(names.contains("12 oz Bacon"));
+        assertTrue(names.contains("400 g Spaghetti"));
+        assertTrue(names.contains("3 Eggs"));
+        assertTrue(names.contains("50 g Parmesan"));
+        assertTrue(names.contains("Salt"));
+        assertTrue(names.contains("Chili flakes"));
+        assertEquals(7, r.ingredients.size()); // + black pepper; no "8 minutes", no "4 thin ones"
+    }
+
+    @Test
+    public void shareLinkRoundTrip() {
+        Recipe r = RecipeParser.parse(EN);
+        r.lang = "en";
+        r.sourceUrl = "https://www.instagram.com/reel/AAA/";
+        String url = ShareLink.url(null, r);
+        assertTrue(url.startsWith("https://i-nazuma.github.io/RatChef/#r="));
+        assertTrue(url.length() < 1500);
+        Recipe back = ShareLink.decode("Schau mal: " + url + " 😋");
+        assertEquals(r.title, back.title);
+        assertEquals(r.servings, back.servings);
+        assertEquals(r.sourceUrl, back.sourceUrl);
+        assertEquals(r.ingredients.size(), back.ingredients.size());
+        for (int k = 0; k < r.ingredients.size(); k++) assertEquals(r.ingredients.get(k).display(), back.ingredients.get(k).display());
+        assertEquals(r.steps, back.steps);
+        assertEquals(null, ShareLink.decode("https://example.com/#r=broken!!"));
+    }
+
+    @Test
     public void shoppingMerge() {
         List<Ingredient> l = new ArrayList<>();
         l.add(RecipeParser.parseIngredient("1 cup heavy cream"));
