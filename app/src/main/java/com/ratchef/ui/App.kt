@@ -28,6 +28,8 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +40,12 @@ import androidx.compose.ui.unit.IntOffset
 @Composable
 fun App(vm: AppViewModel) {
     val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(vm.undo) {
+        val u = vm.undo ?: return@LaunchedEffect
+        val result = snackbar.showSnackbar(u.text, actionLabel = "Undo", duration = SnackbarDuration.Long)
+        if (result == SnackbarResult.ActionPerformed) u.restore()
+        if (vm.undo === u) vm.undo = null
+    }
     LaunchedEffect(vm.message) {
         vm.message?.let {
             snackbar.showSnackbar(it)

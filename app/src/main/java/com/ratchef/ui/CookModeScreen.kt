@@ -335,6 +335,9 @@ private fun DonePage(onCooked: () -> Unit, onClose: () -> Unit) {
 }
 
 /** All running timers (from any recipe): countdown, pause, +1 min, remove. Pulses when done. */
+/** Time after a wave in which a second one means "back". Longer = calmer, but "next" waits that long. */
+private const val DOUBLE_WAVE_MS = 1200L
+
 @Composable
 fun TimerDock() {
     val context = LocalContext.current
@@ -430,7 +433,7 @@ private fun WaveGesture(onSingle: () -> Unit, onDouble: () -> Unit) {
                     } else {
                         val r = Runnable { pendingSingle = null; single() }
                         pendingSingle = r
-                        handler.postDelayed(r, 700)
+                        handler.postDelayed(r, DOUBLE_WAVE_MS)
                     }
                 }
             }

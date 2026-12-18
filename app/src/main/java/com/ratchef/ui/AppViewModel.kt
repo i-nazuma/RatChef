@@ -103,6 +103,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** One-shot message for the snackbar. */
     var message by mutableStateOf<String?>(null)
 
+    /** Snackbar with an "Undo" button: what happened, and how to put things back. */
+    class Undo(val text: String, val restore: () -> Unit)
+    var undo by mutableStateOf<Undo?>(null)
+
+    /**
+     * Runs [change] and offers to undo it: recipes, plan, shopping list and pantry as they were
+     * before go back exactly, whatever [change] touched.
+     */
+    private fun undoable(text: String, change: () -> Unit) {
+        val r0 = recipes
+        val p0 = plan
+        val s0 = shopping
+        val pa0 = pantry
+        change()
+        undo = Undo(text) {
+            if (recipes !== r0) { recipes = r0; store.saveRecipes(r0) }
+            if (plan !== p0) { plan = p0; store.savePlan(p0) }
+            if (shopping !== s0) { shopping = s0; store.saveShopping(s0) }
+            if (pantry !== pa0) { pantry = pa0; store.savePantry(pa0) }
+        }
+    }
+
     val openRecipe: Recipe? get() = recipes.firstOrNull { it.id == openRecipeId }
 
     // ------------------------------------------------------------------ import
@@ -541,6 +563,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun minutes(r: Recipe): Int = RecipeTags.minutes(r.steps, r.caption)
 
     var favoritesOnly by mutableStateOf(false)
+
+    /** Only recipes you have cooked, the most recent first. */
+    var cookedOnly by mutableStateOf(false)
     var collectionFilter by mutableStateOf<String?>(null)
 
     /** All collection names in use, A–Z. */
@@ -549,6 +574,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun matchesFilters(r: Recipe): Boolean {
         if (favoritesOnly && !r.favorite) return false
+        if (cookedOnly && r.cookedAt.isEmpty()) return false
         collectionFilter?.let { c -> if (c !in r.collections) return false }
         val d = dietFilter
         if (d != null) {
@@ -600,14 +626,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    val filteredRecipes: List<Recipe> get() = recipes.filter { matchesFilters(it) && matchesSearch(it) }
+    val filteredRecipes: List<Recipe>
+        get() = recipes.filter { matchesFilters(it) && matchesSearch(it) }
+            .let { list -> if (cookedOnly) list.sortedByDescending { it.cookedAt.maxOrNull() ?: 0L } else list }
 
     val anyFilterActive: Boolean
         get() = dietFilter != null || effortFilter != null || mealFilter != null || searchQuery.isNotBlank() ||
-            favoritesOnly || collectionFilter != null
+            favoritesOnly || cookedOnly || collectionFilter != null
 
     fun clearFilters() {
         favoritesOnly = false
+        cookedOnly = false
         collectionFilter = null
         dietFilter = null
         effortFilter = null
@@ -638,12 +667,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.savePantry(pantry)
     }
 
-    fun removePantry(item: String) {
+    fun removePantry(item: String) = undoable("Removed $item") {
         pantry = pantry - item
         store.savePantry(pantry)
     }
 
-    fun clearPantry() {
+    fun clearPantry() = undoable("Pantry cleared") {
         pantry = emptyList()
         store.savePantry(pantry)
     }
@@ -858,7 +887,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ recipes
 
-    fun deleteRecipe(id: String) {
+    fun deleteRecipe(id: String) = undoable("Recipe deleted") {
         if (plan.any { it.recipeId == id }) savePlan(plan.filterNot { it.recipeId == id })
         recipes = recipes.filterNot { it.id == id }
         store.saveRecipes(recipes)
@@ -876,17 +905,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleFavorite(id: String) = updateRecipe(id) { favorite = !favorite }
     fun setRating(id: String, stars: Int) = updateRecipe(id) { rating = if (rating == stars) 0 else stars }
-    fun setNotes(id: String, text: String) = updateRecipe(id) { notes = text.trim() }
+    fun setNotes(id: String, text: String) = undoable("Note saved") { updateRecipe(id) { notes = text.trim() } }
     fun addToCollection(id: String, name: String) {
         val n = name.trim()
         if (n.isEmpty()) return
         updateRecipe(id) { if (collections.none { it.equals(n, ignoreCase = true) }) collections.add(n) }
     }
-    fun removeFromCollection(id: String, name: String) = updateRecipe(id) { collections.remove(name) }
+    fun removeFromCollection(id: String, name: String) =
+        undoable("Removed from $name") { updateRecipe(id) { collections.remove(name) } }
 
-    fun markCooked(id: String) {
+    fun markCooked(id: String) = undoable("Marked as cooked today") {
         updateRecipe(id) { cookedAt.add(System.currentTimeMillis()) }
-        message = "Marked as cooked today"
     }
 
     fun undoCooked(id: String) = updateRecipe(id) { if (cookedAt.isNotEmpty()) cookedAt.removeAt(cookedAt.size - 1) }
@@ -926,7 +955,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         message = "Planned for " + date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM"))
     }
 
-    fun removePlanEntry(id: String) = savePlan(plan.filterNot { it.id == id })
+    fun removePlanEntry(id: String) = undoable("Removed from the plan") { savePlan(plan.filterNot { it.id == id }) }
 
     fun setPlanServings(id: String, servings: Double) =
         savePlan(plan.map { if (it.id == id) it.copy(servings = servings.coerceIn(0.5, 50.0)) else it })
@@ -1059,17 +1088,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.saveShopping(shopping)
     }
 
-    fun removeItem(id: String) {
+    fun removeItem(id: String) = undoable("Item removed") {
         shopping = shopping.filterNot { it.id == id }
         store.saveShopping(shopping)
     }
 
-    fun clearChecked() {
+    fun clearChecked() = undoable("Ticked items removed") {
         shopping = shopping.filterNot { it.checked }
         store.saveShopping(shopping)
     }
 
-    fun clearAll() {
+    fun clearAll() = undoable("Shopping list cleared") {
         shopping = emptyList()
         store.saveShopping(shopping)
     }
