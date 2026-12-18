@@ -26,6 +26,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+            <!-- Screenshots of a caption: share one or several images to RatChef -->
+            <intent-filter android:label="@string/screenshot_label">
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
             <!-- A friend's RatChef file, shared or opened from a messenger / file manager -->
             <intent-filter android:label="@string/import_label">
                 <action android:name="android.intent.action.SEND" />

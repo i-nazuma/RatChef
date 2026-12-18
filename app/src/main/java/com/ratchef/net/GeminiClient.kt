@@ -171,7 +171,49 @@ object GeminiClient {
 
     // ------------------------------------------------------------------ plumbing
 
+    /** Gemini was busy or rate-limited on every attempt; the caller may queue the work for later. */
+    class BusyException(message: String) : IOException(message)
+
+    /** Called before each retry: attempt number (2..), max attempts, seconds until the retry. */
+    @Volatile
+    var onRetry: ((attempt: Int, max: Int, waitS: Int) -> Unit)? = null
+
+    private const val MAX_ATTEMPTS = 6
+    private const val BACKUP_MODEL = "gemini-flash-latest"
+
+    private class Retryable(message: String, val waitS: Int?) : IOException(message)
+
+    /**
+     * One request with retries: overloaded (503), rate-limited (429), server errors and timeouts are
+     * retried with growing pauses (2, 4, 8, 16, 30 s, or what Gemini asks for). If the model stays busy,
+     * one last try goes to the regular Flash model, which has its own (smaller) free quota.
+     */
     private fun call(parts: JSONArray, schema: JSONObject, apiKey: String, model: String, readTimeout: Int): JSONObject {
+        var last: IOException? = null
+        for (attempt in 1..MAX_ATTEMPTS) {
+            try {
+                return callOnce(parts, schema, apiKey, model, readTimeout)
+            } catch (e: Retryable) {
+                last = e
+                if (attempt == MAX_ATTEMPTS) break
+                val wait = (e.waitS ?: (1 shl attempt)).coerceIn(2, 30)
+                onRetry?.invoke(attempt + 1, MAX_ATTEMPTS, wait)
+                Thread.sleep(wait * 1000L)
+            }
+        }
+        val m = model.trim().removePrefix("models/")
+        if (m != BACKUP_MODEL) {
+            try {
+                onRetry?.invoke(MAX_ATTEMPTS + 1, MAX_ATTEMPTS + 1, 0)
+                return callOnce(parts, schema, apiKey, BACKUP_MODEL, readTimeout)
+            } catch (e: Retryable) {
+                last = e
+            }
+        }
+        throw BusyException("Gemini is busy right now (${last?.message})")
+    }
+
+    private fun callOnce(parts: JSONArray, schema: JSONObject, apiKey: String, model: String, readTimeout: Int): JSONObject {
         val body = JSONObject().apply {
             put("contents", JSONArray().put(JSONObject().apply {
                 put("role", "user")
@@ -194,24 +236,49 @@ object GeminiClient {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             conn.setRequestProperty("x-goog-api-key", apiKey.trim())
-            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-
-            val code = conn.responseCode
+            val code = try {
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                conn.responseCode
+            } catch (e: java.net.SocketTimeoutException) {
+                throw Retryable("timeout", null)
+            } catch (e: java.net.UnknownHostException) {
+                throw IOException("No internet connection")
+            }
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val raw = stream?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
             if (code !in 200..299) {
-                val msg = runCatching { JSONObject(raw).getJSONObject("error").getString("message") }
-                    .getOrDefault(raw.take(200))
+                val err = runCatching { JSONObject(raw).getJSONObject("error") }.getOrNull()
+                val msg = err?.optString("message")?.takeIf { it.isNotBlank() } ?: raw.take(200)
+                // Per-day quota used up: waiting a minute won't help.
+                val perDay = code == 429 && (raw.contains("PerDay") || raw.contains("per day", ignoreCase = true))
+                if (!perDay && (code == 429 || code == 408 || code in 500..599)) {
+                    throw Retryable("HTTP $code", retryDelay(err))
+                }
                 throw IOException("Gemini HTTP $code: $msg")
             }
-            val text = JSONObject(raw)
-                .getJSONArray("candidates").getJSONObject(0)
-                .getJSONObject("content").getJSONArray("parts").getJSONObject(0)
-                .getString("text")
-            return JSONObject(text)
+            val candidate = JSONObject(raw).optJSONArray("candidates")?.optJSONObject(0)
+                ?: throw Retryable("empty answer", null)
+            val text = candidate.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text")
+            if (text.isNullOrBlank()) throw Retryable("empty answer", null)
+            return try {
+                JSONObject(text)
+            } catch (e: org.json.JSONException) {
+                throw Retryable("cut-off answer", null) // usually an interrupted/overloaded generation
+            }
         } finally {
             conn.disconnect()
         }
+    }
+
+    /** "retryDelay": "17s" from Google's RetryInfo, if present. */
+    private fun retryDelay(err: JSONObject?): Int? {
+        val details = err?.optJSONArray("details") ?: return null
+        for (k in 0 until details.length()) {
+            val d = details.optJSONObject(k) ?: continue
+            val delay = d.optString("retryDelay")
+            if (delay.endsWith("s")) return delay.dropLast(1).toDoubleOrNull()?.let { Math.ceil(it).toInt() }
+        }
+        return null
     }
 
     private fun toRecipe(o: JSONObject): Recipe = Recipe().apply {

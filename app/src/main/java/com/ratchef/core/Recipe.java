@@ -20,6 +20,8 @@ public final class Recipe {
     public String dietOverride = "";
     public String effortOverride = "";
     public String mealOverride = "";
+    /** Gemini was busy when this was imported: improve it with AI as soon as Gemini answers again. */
+    public boolean aiPending = false;
     /** Language of title/ingredients/steps above: "en", "de", "es", … or "" if unknown. */
     public String lang = "";
     /** Translations by language code; amounts and units always come from the original. */
@@ -47,6 +49,7 @@ public final class Recipe {
         r.dietOverride = dietOverride;
         r.effortOverride = effortOverride;
         r.mealOverride = mealOverride;
+        r.aiPending = aiPending;
         r.lang = lang;
         r.translations.putAll(translations);
         return r;

@@ -42,6 +42,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.IconButton
@@ -165,12 +168,13 @@ private fun ImportCard(vm: AppViewModel) {
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
-                label = { Text("Reel link or caption") },
+                label = { Text("Reel, video or recipe-page link, or the caption") },
                 maxLines = 6,
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                 TextButton(onClick = { clipboard.getText()?.text?.let { input = it } }) { Text("Paste") }
+                ScreenshotButton(vm)
                 Spacer(Modifier.weight(1f))
                 Button(
                     enabled = input.isNotBlank() && loading == null,
@@ -211,6 +215,7 @@ private fun CaptionCard(vm: AppViewModel, state: ImportState.NeedsCaption) {
                 }
                 TextButton(onClick = { clipboard.getText()?.text?.let { caption = it } }) { Text("Paste caption") }
             }
+            ScreenshotButton(vm, filled = true)
             if (!vm.instagramSignedIn && state.url.contains("instagram.com") && state.caption.isEmpty()) {
                 FilledTonalButton(onClick = { vm.showInstagramLogin = true }) { Text("Sign in to Instagram") }
             }
@@ -287,4 +292,18 @@ private fun DuplicateCard(vm: AppViewModel, d: ImportState.Duplicate) {
             }
         }
     }
+}
+
+/**
+ * Pick screenshots of a caption (in order); the text is read on the phone. Tip: in Instagram open
+ * the caption ("more"), take one or more screenshots while scrolling, then pick them here.
+ */
+@Composable
+private fun ScreenshotButton(vm: AppViewModel, filled: Boolean = false) {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+        vm.importScreenshots(uris)
+    }
+    val launch = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    if (filled) FilledTonalButton(onClick = launch) { Text("Read from screenshots") }
+    else TextButton(onClick = launch) { Text("Screenshots") }
 }

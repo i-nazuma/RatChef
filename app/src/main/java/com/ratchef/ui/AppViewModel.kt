@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.ratchef.core.Canon
 import com.ratchef.core.Duplicates
 import com.ratchef.core.Ingredient
+import com.ratchef.core.WebRecipeParser
+import com.ratchef.core.OcrText
 import com.ratchef.core.LanguageGuess
 import com.ratchef.core.Metric
 import com.ratchef.core.PantryMatcher
@@ -25,6 +27,8 @@ import com.ratchef.data.ShoppingItem
 import com.ratchef.data.Store
 import com.ratchef.net.CaptionFetcher
 import com.ratchef.net.GeminiClient
+import com.ratchef.net.ScreenshotReader
+import com.ratchef.net.WebPageReader
 import com.ratchef.net.InstagramSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -138,26 +142,105 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch { parseAndSave(url ?: "", input, existingId = null) }
             return
         }
-        importState = ImportState.Loading("Fetching caption…")
+        if (CaptionFetcher.instagramCode(url) != null) importInstagram(url) else importWebsite(url)
+    }
+
+    private val app get() = getApplication<Application>()
+
+    /**
+     * Instagram, in order of cost: 1) a plain request (fast, rarely works since late 2025),
+     * 2) the public embed page rendered in an invisible browser, 3) the full post page with your
+     * Instagram login. Then the screenshot / paste box.
+     */
+    private fun importInstagram(url: String) {
+        val code = CaptionFetcher.instagramCode(url) ?: return
+        importState = ImportState.Loading("Reading the caption…")
         viewModelScope.launch {
             val cookies = InstagramSession.cookieHeader()
-            val csrf = InstagramSession.csrfToken()
-            val caption = withContext(Dispatchers.IO) {
-                runCatching { CaptionFetcher.fetch(url, cookies, csrf) }.getOrNull()
+            var caption = withContext(Dispatchers.IO) {
+                runCatching { CaptionFetcher.fetch(url, cookies, InstagramSession.csrfToken()) }.getOrNull()
+            }
+            if (caption.isNullOrBlank()) {
+                importState = ImportState.Loading("Opening the reel…")
+                caption = WebPageReader.read(app, CaptionFetcher.instagramEmbedUrl(code), CaptionFetcher.EMBED_JS)
+            }
+            if (caption.isNullOrBlank() && cookies != null) {
+                caption = WebPageReader.read(app, url, CaptionFetcher.PAGE_JS)
+                    ?.let { CaptionFetcher.captionFromDescription(it) }
             }
             if (caption.isNullOrBlank()) {
                 importState = ImportState.NeedsCaption(
                     url,
                     if (cookies == null) {
-                        "Instagram wants a login to show this reel. Sign in to Instagram here, or open the reel, " +
-                            "copy the caption and paste it below."
+                        "Instagram didn't show the caption. Take screenshots of the caption and pick them here, " +
+                            "sign in to Instagram, or paste the text below."
                     } else {
-                        "Couldn't read the caption, even signed in. Open the reel, copy the caption and paste it below."
+                        "Instagram didn't show the caption. Take screenshots of the caption and pick them here, " +
+                            "or paste the text below."
                     },
                 )
             } else {
                 parseAndSave(url, caption, existingId = null)
             }
+        }
+    }
+
+    /**
+     * Recipe websites (also "print recipe" pages): the recipe data the page carries for search
+     * engines, or the recipe plugin's markup; no AI needed. Pages built by JavaScript or that block
+     * plain requests are opened in the invisible browser. Last resort: the page text, parsed as usual.
+     */
+    private fun importWebsite(url: String) {
+        importState = ImportState.Loading("Reading the recipe page…")
+        viewModelScope.launch {
+            var html = withContext(Dispatchers.IO) { runCatching { CaptionFetcher.fetchHtml(url) }.getOrNull() }
+            var recipe = html?.let { h -> withContext(Dispatchers.Default) { WebRecipeParser.parse(h) } }
+            if (recipe == null || recipe.ingredients.isEmpty()) {
+                importState = ImportState.Loading("Opening the page…")
+                val rendered = WebPageReader.read(
+                    app, url, CaptionFetcher.HTML_WHEN_RECIPE_JS, timeoutMs = 12_000,
+                    fallbackScript = CaptionFetcher.HTML_JS,
+                )
+                if (rendered != null) {
+                    html = rendered
+                    recipe = withContext(Dispatchers.Default) { WebRecipeParser.parse(rendered) }
+                }
+            }
+            val r = recipe
+            if (r != null && r.ingredients.isNotEmpty()) {
+                // Keep a readable text version as the "caption", so Edit / Re-parse work as usual.
+                val timeLine = r.caption.lines().firstOrNull { it.startsWith("Total time") }
+                r.caption = RecipeText.format(r.title, r.servings, r.ingredients, r.steps, "", false) +
+                    (if (timeLine != null) "\n$timeLine" else "")
+                saveRecipe(r, url, r.caption, existingId = null)
+                return@launch
+            }
+            val text = html?.let { WebRecipeParser.htmlToText(it) }.orEmpty()
+            if (text.isBlank()) {
+                importState = ImportState.NeedsCaption(url, "Couldn't open that page. Paste the recipe text below.")
+                return@launch
+            }
+            // Blog pages are long: start at the recipe if we can find it.
+            val start = Regex("(?im)^(ingredients|zutaten|ingredientes|ingredienti)\\b").find(text)?.range?.first ?: 0
+            parseAndSave(url, text.substring(maxOf(0, start - 300)).take(12_000), existingId = null)
+        }
+    }
+
+    /** Screenshots of a caption (picked or shared): text recognition on the phone, then parsed as usual. */
+    fun importScreenshots(uris: List<android.net.Uri>) {
+        if (uris.isEmpty() || importState is ImportState.Loading) return
+        val source = (importState as? ImportState.NeedsCaption)?.url.orEmpty()
+        tab = Tab.RECIPES
+        openRecipeId = null
+        importState = ImportState.Loading(if (uris.size == 1) "Reading the screenshot…" else "Reading ${uris.size} screenshots…")
+        viewModelScope.launch {
+            val pages = runCatching { ScreenshotReader.read(app, uris) }
+            val text = pages.getOrNull()?.let { OcrText.join(it) }.orEmpty()
+            if (text.isBlank()) {
+                importState = ImportState.NeedsCaption(source, "No text found on those screenshots. Paste the recipe below.")
+                return@launch
+            }
+            parseAndSave(source, text, existingId = null)
         }
     }
 
@@ -173,6 +256,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { CaptionFetcher.youtubeDescription(id) }.getOrNull()
             }
             val s = settings
+            var videoBusy = false
             if (s.apiKey.isNotBlank() && s.aiMode != AiMode.OFF) {
                 importState = ImportState.Loading("Gemini is watching the video…")
                 val ai = withContext(Dispatchers.IO) {
@@ -186,9 +270,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 message = "Couldn't read the video: " + (ai.exceptionOrNull()?.message ?: "no recipe found")
+                videoBusy = ai.exceptionOrNull() is GeminiClient.BusyException
             }
             if (!description.isNullOrBlank()) {
-                parseAndSave(url, description, existingId = null)
+                val offline = withContext(Dispatchers.Default) { RecipeParser.parse(description) }
+                if (videoBusy && (offline.ingredients.isNotEmpty() || offline.steps.isNotEmpty())) {
+                    offline.aiPending = true
+                    message = "Gemini is busy – saved the description version, the video gets read later"
+                    saveRecipe(offline, url, description, existingId = null)
+                } else {
+                    parseAndSave(url, description, existingId = null)
+                }
             } else {
                 importState = ImportState.NeedsCaption(
                     url,
@@ -253,13 +345,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = settings
         val wantAi = s.apiKey.isNotBlank() && s.aiMode != AiMode.OFF &&
             (forceAi || s.aiMode == AiMode.ALWAYS || !recipe.looksComplete())
+        var busy = false
         if (wantAi) {
             importState = ImportState.Loading("Asking Gemini…")
             val ai = withContext(Dispatchers.IO) {
                 runCatching { GeminiClient.parse(caption, s.apiKey, s.model.ifBlank { Settings.DEFAULT_MODEL }) }
             }
             ai.onSuccess { r -> if (r.ingredients.isNotEmpty()) recipe = r }
-                .onFailure { e -> message = "AI failed, used offline parser: ${e.message}" }
+                .onFailure { e ->
+                    if (e is GeminiClient.BusyException) {
+                        busy = true
+                        message = "Gemini is busy – saved the offline version, it gets improved automatically later"
+                    } else {
+                        message = "AI failed, used offline parser: ${e.message}"
+                    }
+                }
         } else if (forceAi) {
             message = "Add a Gemini API key in Settings to use AI parsing."
         }
@@ -267,11 +367,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (recipe.ingredients.isEmpty() && recipe.steps.isEmpty()) {
             importState = ImportState.NeedsCaption(
                 url,
-                "No recipe found in that text. Paste or edit the recipe below:",
+                if (busy) "Gemini is busy right now and the offline reader found nothing. Try again in a minute:"
+                else "No recipe found in that text. Paste or edit the recipe below:",
                 caption,
             )
             return
         }
+        recipe.aiPending = busy
         saveRecipe(recipe, url, caption, existingId, titleOverride)
     }
 
@@ -314,6 +416,78 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             message = "Parsed partially – check the recipe or edit the caption."
         }
         ensureTranslation(recipe)
+    }
+
+    // ------------------------------------------------------------------ Gemini busy: retry later
+
+    var retryingPending by mutableStateOf(false)
+        private set
+
+    /** Improves recipes saved while Gemini was busy. Stops at the first "still busy". */
+    fun retryPendingAi(manual: Boolean = false) {
+        val s = settings
+        if (retryingPending || s.apiKey.isBlank() || s.aiMode == AiMode.OFF) return
+        val pending = recipes.filter { it.aiPending }
+        if (pending.isEmpty()) return
+        retryingPending = true
+        viewModelScope.launch {
+            var improved = 0
+            for (r in pending) {
+                val isVideo = Duplicates.sourceKey(r.sourceUrl).startsWith("youtube:")
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val model = s.model.ifBlank { Settings.DEFAULT_MODEL }
+                        if (isVideo) GeminiClient.parseVideo(r.sourceUrl, r.caption, s.apiKey, model)
+                        else GeminiClient.parse(r.caption, s.apiKey, model)
+                    }
+                }
+                val ai = result.getOrNull()
+                if (ai != null && ai.ingredients.isNotEmpty()) {
+                    updateRecipe(r.id) {
+                        title = ai.title.ifBlank { title }
+                        if (ai.servings > 0) servings = ai.servings
+                        ingredients.clear(); ingredients.addAll(ai.ingredients)
+                        steps.clear(); steps.addAll(ai.steps)
+                        if (ai.lang.isNotEmpty()) lang = ai.lang
+                        translations.clear()
+                        aiParsed = true
+                        aiPending = false
+                    }
+                    recipes.firstOrNull { it.id == r.id }?.let { ensureTranslation(it) }
+                    improved++
+                } else if (result.exceptionOrNull() is GeminiClient.BusyException) {
+                    break // still busy: try again later
+                } else {
+                    updateRecipe(r.id) { aiPending = false } // nothing better to get; stop retrying
+                }
+                kotlinx.coroutines.delay(4_000)
+            }
+            retryingPending = false
+            if (improved > 0) message = "Improved $improved recipe" + (if (improved == 1) "" else "s") + " with Gemini"
+            else if (manual) message = "Gemini is still busy – will try again later"
+        }
+    }
+
+    init {
+        // Show Gemini's retries in the import progress line.
+        GeminiClient.onRetry = { attempt, max, waitS ->
+            viewModelScope.launch(Dispatchers.Main) {
+                if (importState is ImportState.Loading) {
+                    importState = ImportState.Loading(
+                        if (waitS == 0) "Gemini is busy – trying another model…"
+                        else "Gemini is busy – trying again in $waitS s ($attempt/$max)…"
+                    )
+                }
+            }
+        }
+        // Every 10 minutes while the app is open, catch up on recipes Gemini couldn't do.
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(5_000)
+            while (true) {
+                retryPendingAi()
+                kotlinx.coroutines.delay(10 * 60_000L)
+            }
+        }
     }
 
     // ------------------------------------------------------------------ tags & filters

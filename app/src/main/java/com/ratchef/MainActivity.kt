@@ -41,6 +41,19 @@ class MainActivity : ComponentActivity() {
     /** Instagram → Share → RatChef sends the reel link as plain text; friends send RatChef files. */
     private fun handleShare(intent: Intent?) {
         if (intent == null) return
+        // Screenshots of a caption
+        if (intent.type?.startsWith("image/") == true &&
+            (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE)
+        ) {
+            @Suppress("DEPRECATION")
+            val uris: List<Uri> = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+            } else {
+                listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM))
+            }
+            vm.importScreenshots(uris)
+            return
+        }
         // A RatChef file (opened from a messenger or file manager, or shared as a file)
         @Suppress("DEPRECATION")
         val fileUri: Uri? = when {

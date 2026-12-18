@@ -16,12 +16,24 @@ scaler, and a shopping list that merges amounts across recipes. No server needed
 6. Tap − / + to scale portions, then **Add to shopping list**. The list adds matching items together
    (e.g. 1 cup + 100 ml cream = 340 ml) and shows which recipe each item came from.
 
-Many reels need an Instagram login before the caption can be read. You can **sign in to Instagram inside
-RatChef** (Settings → Instagram). You type your password on Instagram's own login page, and the app keeps only the login
-cookie on your phone. Signed in, the app requests the post's data the way instagram.com does in a browser. Instagram
-doesn't like apps doing this, so keep it to personal use: it could flag the account, and it can stop working at any time.
+### Where recipes can come from
 
-If a caption still can't be read, the app asks you to paste the caption text. That always works.
+- **Instagram reels/posts.** Since late 2025 Instagram answers plain requests with an empty page and refuses the
+  logged-in API. RatChef therefore opens the reel in an invisible built-in browser and reads the caption from the
+  finished page (public embed page first, then the full post page with your Instagram login if you signed in).
+- **Screenshots of a caption.** If Instagram still won't show it: open the caption, take one or more screenshots
+  while scrolling, then share them to RatChef or tap *Screenshots*. Text recognition runs on the phone (Google ML
+  Kit, offline); overlapping parts and Instagram's buttons/likes are removed.
+- **Recipe websites**, including "print recipe" pages: the schema.org recipe data nearly every recipe site embeds,
+  or the markup of WP Recipe Maker / Tasty Recipes / Mediavine Create. No AI needed. Pages that block plain requests
+  are opened in the invisible browser; anything else falls back to the page text.
+- **YouTube** videos and Shorts (description + Gemini watching the video).
+
+### Gemini busy?
+
+Overloaded/rate-limited answers (429, 5xx, timeouts, cut-off answers) are retried up to 6 times with growing pauses
+(2–30 s, or what Gemini asks for), then once with `gemini-flash-latest`. If it is still busy, the offline version is
+saved and marked; RatChef improves it automatically (every 10 minutes while open, or *Try now* on the recipe).
 
 ## Build
 

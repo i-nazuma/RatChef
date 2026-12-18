@@ -176,6 +176,15 @@ fun RecipeDetailScreen(vm: AppViewModel, recipe: Recipe, snackbar: SnackbarHostS
                     )
                 }
                 if (recipe.aiParsed) Hint("Converted with Gemini – double-check amounts.")
+                if (recipe.aiPending) {
+                    Column {
+                        Hint(
+                            if (vm.retryingPending) "Improving with Gemini…"
+                            else "Gemini was busy – this is the offline version. It gets improved automatically.",
+                        )
+                        if (!vm.retryingPending) TextButton(onClick = { vm.retryPendingAi(manual = true) }) { Text("Try now") }
+                    }
+                }
             }
         }
     }

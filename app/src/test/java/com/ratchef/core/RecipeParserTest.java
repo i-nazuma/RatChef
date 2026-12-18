@@ -300,6 +300,69 @@ public class RecipeParserTest {
     }
 
     @Test
+    public void webRecipeJsonLd() {
+        String html = "<html><head><title>Peanut Eggs | Blog</title>"
+                + "<script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@graph\":["
+                + "{\"@type\":\"WebPage\",\"name\":\"x\"},"
+                + "{\"@type\":[\"Recipe\"],\"name\":\"Peanut Gochujang Chili Eggs\",\"recipeYield\":[\"2\",\"2 portions\"],"
+                + "\"totalTime\":\"PT10M\",\"recipeIngredient\":[\"4 eggs, at room temperature\","
+                + "\"2 garlic cloves, finely chopped\",\"1 tablespoon gochujang\",\"&frac12; tablespoon rice wine vinegar\","
+                + "\"150 ml chicken or vegetable stock\"],"
+                + "\"recipeInstructions\":[{\"@type\":\"HowToSection\",\"name\":\"Eggs\",\"itemListElement\":["
+                + "{\"@type\":\"HowToStep\",\"text\":\"Boil the eggs for 6 minutes.\"}]},"
+                + "{\"@type\":\"HowToStep\",\"text\":\"Stir-fry garlic &amp; ginger for 30 seconds.\"}]}]}</script>"
+                + "</head><body>blog text</body></html>";
+        Recipe r = WebRecipeParser.parse(html);
+        assertEquals("Peanut Gochujang Chili Eggs", r.title);
+        assertEquals(2, r.servings);
+        assertEquals(5, r.ingredients.size());
+        assertEquals("4 Eggs (at room temperature)", r.ingredients.get(0).display());
+        assertEquals("½ tbsp Rice wine vinegar", r.ingredients.get(3).display());
+        assertEquals(2, r.steps.size());
+        assertEquals("Stir-fry garlic & ginger for 30 seconds.", r.steps.get(1));
+        assertEquals(10, RecipeTags.minutes(r.steps, r.caption));
+    }
+
+    @Test
+    public void webRecipeWprmPrintPage() {
+        String html = "<html><head><title>Peanut Gochujang Chili Eggs - Myriad Recipes</title></head><body>"
+                + "<h2 class=\"wprm-recipe-name wprm-block-text-bold\">Peanut Gochujang Chili Eggs</h2>"
+                + "<span class=\"wprm-recipe-servings wprm-recipe-details\">2</span> portions"
+                + "<span class=\"wprm-recipe-details wprm-recipe-total_time wprm-recipe-total_time-minutes\">10 minutes</span>"
+                + "<ul class=\"wprm-recipe-ingredients\">"
+                + "<li class=\"wprm-recipe-ingredient\" style=\"x\"><span class=\"wprm-recipe-ingredient-amount\">4</span>&#32;"
+                + "<span class=\"wprm-recipe-ingredient-name\">eggs</span>&#32;<span class=\"wprm-recipe-ingredient-notes wprm-recipe-ingredient-notes-faded\">at room temperature</span></li>"
+                + "<li class=\"wprm-recipe-ingredient\"><span class=\"wprm-recipe-ingredient-amount\">&frac12;</span>&#32;"
+                + "<span class=\"wprm-recipe-ingredient-unit\">tablespoon</span>&#32;<span class=\"wprm-recipe-ingredient-name\">rice wine vinegar</span></li>"
+                + "<li class=\"wprm-recipe-ingredient\"><span class=\"wprm-recipe-ingredient-amount\">150</span>&#32;"
+                + "<span class=\"wprm-recipe-ingredient-unit\">ml</span>&#32;<span class=\"wprm-recipe-ingredient-name\"><a href=\"#\">chicken</a> or vegetable stock</span></li>"
+                + "</ul><ul class=\"wprm-recipe-instructions\">"
+                + "<li class=\"wprm-recipe-instruction\"><div class=\"wprm-recipe-instruction-text\" style=\"margin\"><span>Boil the eggs for 6 minutes.</span></div></li>"
+                + "<li class=\"wprm-recipe-instruction\"><div class=\"wprm-recipe-instruction-text\">Coat the eggs in the sauce.</div></li>"
+                + "</ul></body></html>";
+        Recipe r = WebRecipeParser.parse(html);
+        assertEquals("Peanut Gochujang Chili Eggs", r.title);
+        assertEquals(2, r.servings);
+        assertEquals(3, r.ingredients.size());
+        assertEquals("4 Eggs (at room temperature)", r.ingredients.get(0).display());
+        assertEquals("150 ml Chicken or vegetable stock", r.ingredients.get(2).display());
+        assertEquals(2, r.steps.size());
+        assertEquals(10, RecipeTags.minutes(r.steps, r.caption));
+        assertEquals(null, WebRecipeParser.parse("<html><body><p>No recipe here</p></body></html>"));
+    }
+
+    @Test
+    public void ocrJoin() {
+        String a = "chefanna\nCrispy Gnocchi\nIngredients:\n500 g gnocchi\n2 tbsp olive oil\n1.234 likes\n3h";
+        String b = "2 tbsp olive oil\n100 g feta\nSteps:\n1. Fry the gnocchi.\nView all 45 comments\nAdd a comment";
+        String joined = OcrText.join(Arrays.asList(a, b));
+        assertEquals("chefanna\nCrispy Gnocchi\nIngredients:\n500 g gnocchi\n2 tbsp olive oil\n100 g feta\nSteps:\n1. Fry the gnocchi.", joined);
+        Recipe r = RecipeParser.parse(joined);
+        assertEquals(3, r.ingredients.size());
+        assertEquals(1, r.steps.size());
+    }
+
+    @Test
     public void shoppingMerge() {
         List<Ingredient> l = new ArrayList<>();
         l.add(RecipeParser.parseIngredient("1 cup heavy cream"));

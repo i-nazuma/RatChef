@@ -50,6 +50,56 @@ object CaptionFetcher {
         return fromOgDescription(html)
     }
 
+    /** Shortcode of an Instagram post/reel link, or null. */
+    fun instagramCode(text: String): String? = INSTAGRAM.find(text)?.groupValues?.get(2)
+
+    fun instagramEmbedUrl(code: String) = "https://www.instagram.com/p/$code/embed/captioned/"
+
+    /** Plain page download for recipe websites. Blocking; call from Dispatchers.IO. */
+    fun fetchHtml(url: String): String = get(url)
+
+    /**
+     * Run inside the rendered embed page: the caption from the page's data (contextJSON →
+     * gql_data.shortcode_media), else from the classic caption markup. Empty string = not there (yet).
+     */
+    val EMBED_JS = """(function(){
+      function clean(t){return (t||'').replace(/[\u2063\u2800]/g,'').trim();}
+      function fromMedia(sm){var e=sm&&sm.edge_media_to_caption&&sm.edge_media_to_caption.edges;
+        if(e&&e.length&&e[0].node&&e[0].node.text) return e[0].node.text;
+        if(sm&&sm.caption) return typeof sm.caption==='string'?sm.caption:sm.caption.text; return '';}
+      var ss=document.querySelectorAll('script');
+      for(var i=0;i<ss.length;i++){var s=ss[i].textContent||''; if(s.indexOf('contextJSON')<0&&s.indexOf('edge_media_to_caption')<0) continue;
+        try{var m=s.match(/"contextJSON"\s*:\s*("(?:[^"\\]|\\.)*")/);
+          if(m){var ctx=JSON.parse(JSON.parse(m[1])); var t=fromMedia(ctx.gql_data&&ctx.gql_data.shortcode_media)||fromMedia(ctx.media||ctx);
+            if(t) return clean(t);}}catch(e){}
+        try{var m2=s.match(/edge_media_to_caption\\?"\s*:\s*\{\\?"edges\\?"\s*:\s*\[\{\\?"node\\?"\s*:\s*\{\\?"text\\?"\s*:\s*\\?"((?:[^"\\]|\\.)*?)\\?"\s*[,}]/);
+          if(m2){var raw=m2[1]; try{raw=JSON.parse('"'+raw+'"');}catch(e){} try{raw=JSON.parse('"'+raw+'"');}catch(e){} if(raw) return clean(raw);}}catch(e){}
+      }
+      var c=document.querySelector('.Caption');
+      if(c){var t=c.innerText; var u=c.querySelector('.CaptionUsername'); if(u) t=t.replace(u.innerText,'');
+        var cc=c.querySelector('.CaptionComments'); if(cc) t=t.replace(cc.innerText,''); t=clean(t); if(t.length>10) return t;}
+      return '';
+    })()"""
+
+    /** Run inside the full post page (with your login): caption from the page's description tags. */
+    val PAGE_JS = """(function(){
+      var m=document.querySelector('meta[property="og:description"]')||document.querySelector('meta[name="description"]');
+      var t=m?m.getAttribute('content'):''; if(t&&t.length>20) return t;
+      var h=document.querySelector('article h1, main h1'); return h&&h.innerText.length>20?h.innerText:'';
+    })()"""
+
+    /** Rendered page as HTML, once it looks like it holds a recipe. */
+    const val HTML_WHEN_RECIPE_JS = """(function(){var h=document.documentElement.outerHTML;
+      return (h.indexOf('ld+json')>=0&&/Recipe/.test(h))||/wprm-recipe-ingredient|tasty-recipes-ingredients|mv-create-ingredients/.test(h)?h:'';})()"""
+
+    const val HTML_JS = "document.documentElement.outerHTML"
+
+    /** og:description text "12 likes, 3 comments - user on May 1, 2025: "caption"" -> just the caption. */
+    fun captionFromDescription(text: String): String? {
+        val quoted = Regex("""^.*?:\s*[“"](.*)[”"]\.?\s*$""", RegexOption.DOT_MATCHES_ALL).find(text)
+        return (quoted?.groupValues?.get(1) ?: text).trim().takeIf { it.length > 10 }
+    }
+
     /** Pulls the reel link out of whatever was shared ("Check out this reel https://…?igsh=…"). */
     fun extractUrl(text: String): String? {
         INSTAGRAM.find(text)?.let { m ->
