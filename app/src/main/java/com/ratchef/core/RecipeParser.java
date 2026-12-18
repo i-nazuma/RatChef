@@ -39,8 +39,8 @@ public final class RecipeParser {
             "^(?:(?:follow|save (?:this|it|for)|like (?:and|&)|comment|share (?:this|with)|tag (?:a|your|someone)|"
                     + "link in (?:my )?bio|full recipe|recipe (?:by|credit|from)|credit|folg|speicher|"
                     + "teile? (?:das|dieses|mit)|kommentier|enjoy|guten appetit|bon app[ée]tit|"
-                    + "let me know|would you try|did you|who else)\\b"
-                    + "|source:|quelle:|— shared with ratchef|— geteilt mit ratchef|shared with ratchef|geteilt mit ratchef).*",
+                    + "let me know|would you try|did you|who else|recipe (?:in the|below|is in)|rezept (?:in den|im kommentar|unten|steht))\\b"
+                    + "|📌|source:|quelle:|— shared with ratchef|— geteilt mit ratchef|shared with ratchef|geteilt mit ratchef).*",
             FLAGS);
 
     private static final Pattern MACROS = Pattern.compile(
@@ -313,6 +313,7 @@ public final class RecipeParser {
 
     private static boolean isNoise(String l) {
         return NOISE.matcher(l).matches()
+                || (l.length() < 90 && PostText.pointsToComments(l))
                 || MACROS.matcher(l).find()
                 || TIMES.matcher(l).matches()
                 || SERVINGS_LINE.matcher(l).matches();

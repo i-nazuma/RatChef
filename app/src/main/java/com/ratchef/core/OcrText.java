@@ -14,6 +14,7 @@ public final class OcrText {
 
     private static final Pattern JUNK = Pattern.compile(
             "^(?:liked by.*|gefällt .*|view all.*|alle .*kommentare.*|add a comment.*|kommentieren.*|reply|antworten|"
+                    + "pinned|angepinnt|fixiert|pinned by .*|von .* angepinnt|author|autor|ersteller(?:in)?|creator|"
                     + "see translation|übersetzung anzeigen|original audio|originalton|follow|folgen|following|abonniert|"
                     + "more|mehr|… ?more|\\.\\.\\. ?more|… ?mehr|send|senden|share|teilen|remix|reels|home|search|suche|"
                     + "[\\d.,]+[kKmM]? ?(?:likes?|comments?|kommentare|mal gefällt|views?|aufrufe).*|"

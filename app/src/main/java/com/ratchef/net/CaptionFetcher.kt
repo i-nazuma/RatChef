@@ -81,6 +81,69 @@ object CaptionFetcher {
       return '';
     })()"""
 
+    /** One comment under a post. */
+    data class IgComment(val user: String, val text: String, val time: Long, val pinned: Boolean)
+
+    /** What the embed page gave: caption, the creator's username and the comments it could see. */
+    data class IgPost(val caption: String?, val owner: String?, val comments: List<IgComment>) {
+        /** Comments the creator wrote under their own post: pinned first, then oldest first. */
+        fun creatorComments(): List<String> {
+            val o = owner?.lowercase() ?: return emptyList()
+            return comments.filter { it.user.lowercase() == o }
+                .sortedWith(compareByDescending<IgComment> { it.pinned }.thenBy { it.time })
+                .map { it.text }
+                .distinct()
+        }
+    }
+
+    /**
+     * Run inside the rendered embed page: caption and owner as in [EMBED_JS], plus comments. Comments
+     * come from the page's own data, and, while you are signed in, from the comment list instagram.com
+     * itself loads (same page, your login cookie). Returns JSON {c, o, k:[{u,t,ts,p}]}, or "" while
+     * the page is still loading. The comment request gets ~6 s; without login it just fails.
+     */
+    fun embedPostJs(code: String): String = """(function(){
+      var W=window, ID='${mediaId(code) ?: ""}';
+      if(!W.__rc){ W.__rc={n:0,api:null};
+        if(ID){ try{ fetch('/api/v1/media/'+ID+'/comments/?can_support_threading=true&permalink_enabled=false',
+            {credentials:'include',headers:{'X-IG-App-ID':'$IG_WEB_APP_ID','X-Requested-With':'XMLHttpRequest','Accept':'application/json'}})
+          .then(function(r){return r.ok?r.json():{};}).then(function(j){W.__rc.api=j||{};}).catch(function(){W.__rc.api={};});
+        }catch(e){W.__rc.api={};} } else W.__rc.api={};
+      }
+      W.__rc.n++;
+      var cap=${EMBED_JS.trim()};
+      var owner='', ks=[], seen={};
+      function add(u,t,ts,p){ if(!u||!t) return; var k=u+'|'+t; if(seen[k]) return; seen[k]=1; ks.push({u:u,t:t,ts:ts||0,p:!!p}); }
+      var ss=document.querySelectorAll('script');
+      for(var i=0;i<ss.length;i++){var s=ss[i].textContent||''; if(s.indexOf('contextJSON')<0) continue;
+        try{var m=s.match(/"contextJSON"\s*:\s*("(?:[^"\\]|\\.)*")/); if(!m) continue; var ctx=JSON.parse(JSON.parse(m[1]));
+          var sm=ctx.gql_data&&ctx.gql_data.shortcode_media; if(sm&&sm.owner&&sm.owner.username) owner=sm.owner.username;
+          (function walk(o,d){ if(!o||typeof o!=='object'||d>9) return;
+            if(typeof o.text==='string'&&o.owner&&o.owner.username&&o!==sm) add(o.owner.username,o.text,o.created_at,o.is_pinned||o.pinned);
+            for(var k in o) if(o.hasOwnProperty(k)) walk(o[k],d+1); })(ctx,0);
+        }catch(e){}
+      }
+      if(!owner){ var ue=document.querySelector('.CaptionUsername, .UsernameText, .Username'); if(ue) owner=(ue.innerText||'').trim(); }
+      var api=W.__rc.api;
+      if(api&&api.comments){ for(var j=0;j<api.comments.length;j++){ var c=api.comments[j];
+        add(c.user&&c.user.username, c.text, c.created_at, c.is_pinned||c.pinned||(api.pinned_comment_id&&String(c.pk)===String(api.pinned_comment_id))); }
+        if(!owner&&api.caption&&api.caption.user) owner=api.caption.user.username; }
+      if(api===null && W.__rc.n<9) return '';
+      if(!cap && !ks.length) return '';
+      return JSON.stringify({c:cap,o:owner,k:ks});
+    })()"""
+
+    /** Reads what [embedPostJs] returned. */
+    fun parsePost(json: String): IgPost? = runCatching {
+        val o = JSONObject(json)
+        val list = o.optJSONArray("k")
+        val comments = (0 until (list?.length() ?: 0)).mapNotNull { i ->
+            val c = list!!.optJSONObject(i) ?: return@mapNotNull null
+            IgComment(c.optString("u"), c.optString("t"), c.optLong("ts"), c.optBoolean("p"))
+        }
+        IgPost(o.optString("c").takeIf { it.isNotBlank() }, o.optString("o").takeIf { it.isNotBlank() }, comments)
+    }.getOrNull()
+
     /** Run inside the full post page (with your login): caption from the page's description tags. */
     val PAGE_JS = """(function(){
       var m=document.querySelector('meta[property="og:description"]')||document.querySelector('meta[name="description"]');

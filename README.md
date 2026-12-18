@@ -41,6 +41,7 @@ saved and marked; RatChef improves it automatically (every 10 minutes while open
 - **Week plan** tab: put recipes on days with portions, then "Put the week on the shopping list".
 - **Your layer** on each recipe: favourite, 1–5 stars, notes, collections, "cooked N× · last X ago". Filter by favourites and collections.
 - **Share link**: the recipe travels inside the link (compressed, after `#`), and `docs/index.html` (GitHub Pages) shows it on any phone, iPhone included, with portions, a copyable shopping list and a cook mode with timers. Nothing is uploaded; the page never sees the recipe server-side. Share such a link back to RatChef to save it.
+- **Creator comments**: when the caption is only half a recipe or says "recipe in the comments 👇", RatChef also reads the comments the creator wrote under their own post (pinned first) and parses caption + comment together. Other people's comments are ignored. Comments come from the embed page and, while you're signed in to Instagram in the app, from the comment list instagram.com loads.
 - **Method-only captions**: when a reel lists no ingredients, they are pulled out of the steps ("fry 200 g bacon…") and marked as derived.
 
 ## Build

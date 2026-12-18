@@ -1,5 +1,7 @@
 package com.ratchef.net
 
+import com.ratchef.core.PostText
+
 import com.ratchef.core.Ingredient
 import com.ratchef.core.Recipe
 import com.ratchef.core.Units
@@ -36,6 +38,9 @@ object GeminiClient {
         Extract the recipe from this Instagram reel caption into JSON.
         Rules:
         - Keep the caption's language for names and steps.
+        - The text may hold the caption and, after a line "${PostText.MARKER}", comments the creator wrote
+          under the post. Treat them as one recipe: the comment often has the ingredients or steps the
+          caption lacks. Use the dish name from the caption.
         $RULES
         - "steps": short imperative sentences in order, without numbering. If the caption has no steps,
           write brief steps that follow only from the caption. Never invent ingredients.

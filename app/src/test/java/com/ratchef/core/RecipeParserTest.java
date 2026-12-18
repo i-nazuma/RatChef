@@ -1,6 +1,7 @@
 package com.ratchef.core;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
@@ -428,5 +429,40 @@ public class RecipeParserTest {
         assertEquals("340 ml Heavy cream", m.get(0).display());
         assertEquals("1 kg Flour", m.get(1).display());
         assertEquals("3 Tomatoes", m.get(2).display());
+    }
+
+    @Test
+    public void captionPlusCreatorComment() {
+        // Split: ingredients in the caption, method in the creator's comment.
+        String caption = "Crispy Gnocchi mit Pesto\nZutaten:\n500 g Gnocchi\n2 EL Olivenöl\n3 EL Pesto\n50 g Parmesan\nAnleitung in den Kommentaren 👇";
+        assertTrue(PostText.pointsToComments(caption));
+        assertTrue(PostText.needsComments(caption));
+        String comment = "Anleitung:\n1. Öl in einer Pfanne erhitzen.\n2. Gnocchi 6-8 Minuten knusprig braten.\n3. Pesto unterrühren und mit Parmesan servieren.";
+        String combined = PostText.combine(caption, java.util.Arrays.asList("so lecker 😍 danke!!", comment));
+        assertTrue(combined.contains(PostText.MARKER));
+        assertFalse(combined.contains("danke"));
+        Recipe r = RecipeParser.parse(combined);
+        assertEquals("Crispy Gnocchi mit Pesto", r.title);
+        assertEquals(4, r.ingredients.size());
+        assertEquals(3, r.steps.size());
+        assertFalse(r.ingredientsDerived);
+        for (String st : r.steps) assertFalse(st, st.contains("📌") || st.contains("Kommentar"));
+
+        // Whole recipe in the comment; promo-only caption.
+        String promo = "The best smash burger tacos 🌮🔥 Recipe in the comments!";
+        assertTrue(PostText.needsComments(promo));
+        String full = "Ingredients:\n500 g ground beef\n8 small tortillas\n4 slices cheddar\n\nSteps:\n1. Press beef thinly onto tortillas.\n2. Sear beef side down 3 minutes.\n3. Flip, add cheese, fold.";
+        Recipe b = RecipeParser.parse(PostText.combine(promo, java.util.Collections.singletonList(full)));
+        assertEquals(3, b.ingredients.size());
+        assertEquals(3, b.steps.size());
+
+        // A comment that only repeats the caption adds nothing; a complete caption needs no comments.
+        String complete = "Ingredients:\n500 g ground beef\n8 small tortillas\n4 slices cheddar\nSteps:\n1. Press beef thinly onto tortillas.\n2. Sear beef side down 3 minutes.\n3. Flip, add cheese, fold.";
+        assertFalse(PostText.needsComments(complete));
+        assertEquals(complete, PostText.combine(complete, java.util.Collections.singletonList(full)));
+        assertEquals(null, PostText.combine("", java.util.Collections.singletonList("nice")));
+
+        // Comment screenshots: "Pinned" / "Author" labels go.
+        assertEquals("1. Öl erhitzen.", OcrText.join(java.util.Arrays.asList("Pinned\nchefmaria\nAuthor\n1. Öl erhitzen.\nReply")).replace("chefmaria\n", ""));
     }
 }

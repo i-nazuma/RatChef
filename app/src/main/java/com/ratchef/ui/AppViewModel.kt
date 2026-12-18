@@ -14,6 +14,7 @@ import com.ratchef.core.OcrText
 import com.ratchef.core.LanguageGuess
 import com.ratchef.core.Metric
 import com.ratchef.core.PantryMatcher
+import com.ratchef.core.PostText
 import com.ratchef.core.Recipe
 import com.ratchef.core.RecipeParser
 import com.ratchef.core.RecipeTags
@@ -163,15 +164,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             var caption = withContext(Dispatchers.IO) {
                 runCatching { CaptionFetcher.fetch(url, cookies, InstagramSession.csrfToken()) }.getOrNull()
             }
-            if (caption.isNullOrBlank()) {
-                importState = ImportState.Loading("Opening the reel…")
-                caption = WebPageReader.read(app, CaptionFetcher.instagramEmbedUrl(code), CaptionFetcher.EMBED_JS)
+            // The embed page gives the caption and the creator's own comments (pinned "recipe in the
+            // comments 👇", or the half of the recipe that didn't fit). Skipped when the caption is a
+            // whole recipe already.
+            var comments = emptyList<String>()
+            val lookAtComments = caption.isNullOrBlank() ||
+                withContext(Dispatchers.Default) { PostText.needsComments(caption) }
+            if (lookAtComments) {
+                importState = ImportState.Loading(
+                    if (caption.isNullOrBlank()) "Opening the reel…" else "Checking the creator's comments…"
+                )
+                val post = WebPageReader.read(app, CaptionFetcher.instagramEmbedUrl(code), CaptionFetcher.embedPostJs(code))
+                    ?.let { CaptionFetcher.parsePost(it) }
+                if (caption.isNullOrBlank()) caption = post?.caption
+                comments = post?.creatorComments().orEmpty()
             }
             if (caption.isNullOrBlank() && cookies != null) {
                 caption = WebPageReader.read(app, url, CaptionFetcher.PAGE_JS)
                     ?.let { CaptionFetcher.captionFromDescription(it) }
             }
-            if (caption.isNullOrBlank()) {
+            val text = PostText.combine(caption, comments)
+            val recipeMissing = text == caption && PostText.pointsToComments(caption) && !PostText.recipeLike(caption)
+            if (recipeMissing) {
+                importState = ImportState.NeedsCaption(
+                    url,
+                    "The recipe is in a comment Instagram didn't show" +
+                        (if (cookies == null) " (signing in to Instagram usually helps)" else "") +
+                        ". Screenshot the caption and the comment and pick them here, or paste the text below.",
+                )
+            } else if (text.isNullOrBlank()) {
                 importState = ImportState.NeedsCaption(
                     url,
                     if (cookies == null) {
@@ -183,7 +204,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     },
                 )
             } else {
-                parseAndSave(url, caption, existingId = null)
+                if (text != caption) message = "Added the recipe part from the creator's comment"
+                parseAndSave(url, text, existingId = null)
             }
         }
     }
